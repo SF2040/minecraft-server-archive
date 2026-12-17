@@ -6,11 +6,14 @@
   OAIS AIP (ISO 14721:2025 / CCSDS 650.0-M-3) in a GitHub archive repo.
 - The developer is new to Git and Claude Code and works in small, careful steps. Before every Git command,
   say in one plain sentence what it does. Keep each change small.
-- It is a demo: prefer the smallest change that works. Scripts are Python 3.12 standard library only.
+- It is a demo: prefer the smallest change that works. Scripts use the Python standard library only
+  (Python 3.12 or newer; the code itself needs 3.9+).
 - `ROADMAP.md` is the master plan. Part A = workflow, Part C = the v1.1 work list. Read it before planning.
 
 ## Current release: v1.1 (fixes only)
-- Work only on the GitHub Issue the developer names (#1–#11; ROADMAP Part C maps them to C1–C13). Don't add features, refactors
+- Work only on the GitHub Issue the developer names (#1–#9, #12, and the "scripts in one place" issue, whose
+  number is given when it is created; ROADMAP Part C maps them to C-rows). #10 is done. #11 is not an issue:
+  it is the PR for #10 (issues and PRs share one numbering). Don't add features, refactors
   or "while I'm here" changes. Anything else goes in a note for the v2 backlog (ROADMAP Part D).
 
 ## Where things are (Windows)
@@ -31,12 +34,16 @@ C:\Dev\AutoArchiver\
 1. **Never edit `minecraft_archiver4.py`**, and never add hooks into it, unless the developer says in this
    session that the "don't touch the bot" rule is lifted.
 2. **Never push, merge, rebase, force anything, or delete branches.** The developer pushes, opens PRs and
-   merges. (These Git commands are also blocked in `.claude/settings.json`.)
+   merges. (These Git commands are also blocked in `.claude/settings.json`, for both the Bash and PowerShell
+   tools.)
 3. **Never commit on `main` or `dev`.** The developer makes each feature branch on GitHub from the issue
-   (named `<issue#>-<short-name>`, e.g. `4-line-endings`, source `dev`) and checks it out before the session.
+   (source `dev`) and checks it out before the session. GitHub's default name is `<issue#>-<whole issue title>`;
+   the developer may shorten it (e.g. `4-line-endings`). Only the leading issue number matters.
    Before editing, confirm with `git branch --show-current` that you are on that branch. Don't create branches.
 4. **Never run a real upload** (`upload_aip.py` without `--dry-run` or `--verify-only`) and never write to the
-   real archive. The developer runs real uploads, and only against `minecraft-archive-test`.
+   real archive. The developer runs real uploads, and only against `minecraft-archive-test`. A real upload
+   runs `git push` inside the script, so the deny rules in `.claude/settings.json` cannot stop it: only this
+   rule and Manual mode do.
 5. **Never edit or re-hash existing AIPs** under any `aips\` folder. They are archival records.
 6. No tokens, passwords, usernames or personal paths in any file. Use `%APPDATA%` / `os.path.expandvars`.
 7. Indent with 4 spaces, never tabs.
@@ -59,14 +66,20 @@ C:\Dev\AutoArchiver\
    ## How I tested
    - <command> -> <result>
    ```
-   The PR base is **dev**, never main.
+   The PR base is **dev**, never main. When squash-merging, GitHub adds ` (#<PR>)` to the title: remind the
+   developer to delete it so the commit shows only the issue number.
 
 ## How to test (run from this repo; nothing here pushes)
-- Ingest dry run:
-  `python build_aip.py --saves "%APPDATA%\.minecraft\saves" --logs "%APPDATA%\.minecraft\logs" --archival-log "archival_log.txt" --repo "..\minecraft-archive-test" --dry-run`
+- `%APPDATA%` only works in cmd.exe. In PowerShell write `$env:APPDATA`; in Claude's Bash tool write `$APPDATA`.
+- Ingest dry run (PowerShell form):
+  `python build_aip.py --saves "$env:APPDATA\.minecraft\saves" --logs "$env:APPDATA\.minecraft\logs" --archival-log "<bot folder>\archival_log.txt" --repo "..\minecraft-archive-test" --dry-run`
+  The `archival_log.txt` in this repo is empty, so against it every world shows "no_entry_in_archival_log".
+  Ask the developer for the path of the real log in the bot's run folder.
 - Integrity check (read-only): `python upload_aip.py --repo "..\minecraft-archive-test" --verify-only`
 - Upload preview: `python upload_aip.py --repo "..\minecraft-archive-test" --dry-run`
-- Syntax check after any edit: `python -m py_compile build_aip.py upload_aip.py`
+- Syntax check after any edit (writes nothing; `py_compile` would leave a `__pycache__\` folder, and this repo
+  has no `.gitignore`):
+  `python -c "import sys;[compile(open(f,encoding='utf-8').read(),f,'exec') for f in sys.argv[1:]]" build_aip.py upload_aip.py`
 - Anything that drives Minecraft, or a real upload, is tested by the developer. Give them exact steps and the
   result to expect.
 
@@ -78,7 +91,8 @@ C:\Dev\AutoArchiver\
 - The bot's "Download timeout" message is only its wait limit. Minecraft's `[WorldTools] Saved` line is the
   real result.
 - World zips contain the bot account's `playerdata/` and `stats/` (its UUID). Log excerpts may contain the
-  Minecraft username (`Setting user:` lines), which should be redacted (issue #6).
+  Minecraft username (`Setting user:` lines), which should be redacted (issue #6). `build_aip.py` already has a
+  `--redact <text>` option and a `redact()` helper that hides Windows account names in paths.
 - `upload_aip.py` refuses to push to a public repo unless `--allow-public` is given. Don't suggest that flag.
 - The bot's log path on line 13 is hard-coded. In v1.1 it is documented (issue #3), not changed.
 

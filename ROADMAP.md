@@ -136,12 +136,21 @@ Example: `fix: write .gitattributes into new archive repos (#4)`.
       "Bash(git merge *)",
       "Bash(git rebase *)",
       "Bash(git reset --hard *)",
-      "Bash(git branch -D *)"
+      "Bash(git branch -D *)",
+      "Bash(git -C * push *)",
+      "PowerShell(git push *)",
+      "PowerShell(git merge *)",
+      "PowerShell(git rebase *)",
+      "PowerShell(git reset --hard *)",
+      "PowerShell(git branch -D *)",
+      "PowerShell(git -C * push *)"
     ]
   }
 }
 ```
-(`"default"` is the settings name for Manual mode.)
+(`"default"` is the settings name for Manual mode. On Windows Claude Code has both a Bash and a PowerShell
+tool, so each rule is listed for both. A real upload pushes from inside `upload_aip.py`, which these rules
+cannot see.)
 
 ## A7. Should you use GitHub Issues?
 Yes, lightly. One issue per change, one milestone per release. It costs about a minute per change and gives you:
@@ -157,12 +166,12 @@ are the day-to-day tracker.
 | **B1** | **Back up v1.0** | Zip the bot folder, `%APPDATA%\.minecraft\saves`, `...\logs`, `archival_log.txt` and the archive folder into `AutoArchiver_v1_backup.zip`, and copy it off the PC |
 | **B2** | **Release v1.0** on both repos (tools repo done ✓) | Repo → **Releases** → **Draft a new release** → **Choose a tag** → type `v1.0` → **Create new tag** → target `main` → title "v1.0 – working pipeline" → **Publish** |
 | **B3** | **Create the test archive** | GitHub → **New repository** → name `minecraft-archive-test` → **Private** → no README → Create |
-| **B4** | **Check your tools** | In a terminal: `git --version`, `python --version` (3.12), `claude --version`. Install whatever is missing: Git for Windows, Python 3.12, Claude Code (Claude Code docs → Quickstart). Optional: GitHub Desktop if you'd rather click than type |
+| **B4** | **Check your tools** | In a terminal: `git --version`, `python --version` (3.12 or newer), `claude --version`. Install whatever is missing: Git for Windows, Python 3.12+, Claude Code (Claude Code docs → Quickstart). Optional: GitHub Desktop if you'd rather click than type. Not installed yet: the GitHub CLI `gh` (only needed later for `/ship`) |
 | **B5** | **Make the workspace** | `mkdir C:\Dev\AutoArchiver`, then `cd` there and run `git clone` for each repo: `minecraft-server-archive` (tools; Claude Code works here), `minecraft-archive-AIPUPLOAD` (real archive) and `minecraft-archive-test` (test archive) |
 | **B6** | **Protect `main`** (tools repo; also the real archive while it is public) | Repo → **Settings** → **Rules** → **Rulesets** → **New branch ruleset** → name "protect-main" → Enforcement: **Active** → Target: **Include default branch** → tick **Restrict deletions**, **Block force pushes**, **Require a pull request before merging** (required approvals: 0) → **Create** |
 | **B7** | **Merge settings** | Repo → **Settings** → **General** → Pull Requests: keep **Allow squash merging** and **Allow merge commits**, tick **Automatically delete head branches** |
 | **B8** | **Create `dev`** | Done ✓ |
-| **B9** | **Milestone and issues** (done ✓, except #11) | `github.com/SF2040/minecraft-server-archive/milestones/new` → "v1.1". Then create one issue per row of Part C, each with the milestone and a label (`bug` / `documentation` / `enhancement`). Put the "Done when" text in each issue |
+| **B9** | **Milestone and issues** (done ✓, except the C10 issue; it gets the next free number, because #11 is the PR for #10) | `github.com/SF2040/minecraft-server-archive/milestones/new` → "v1.1". Then create one issue per row of Part C, each with the milestone and a label (`bug` / `documentation` / `enhancement`). Put the "Done when" text in each issue |
 | **B10** | **Your first loop, by hand** (issue #10) | On issue #10: **Development → Create a branch** (source **dev**) → in the terminal run `git fetch origin` then `git checkout 10-cc-setup` → copy in `CLAUDE.md` and `ROADMAP.md`, then `mkdir .claude` and put `settings.json` in it → `git status` (check the files listed) → `git add CLAUDE.md ROADMAP.md .claude/settings.json` → `git commit -m "chore: add Claude Code setup and roadmap (#10)"` → `git push` → on GitHub open a PR with **base: dev**, body `Closes #10` → **Squash and merge** → close issue #10 by hand. Practice for A5 |
 | **B11** | **First Claude Code session, read-only** | `git switch dev`, `git pull`, `claude`. Check it shows Manual. In plan mode, say: *"Explain this codebase and tell me anything in CLAUDE.md that is wrong. Don't edit anything."* Fix CLAUDE.md through a normal loop if needed |
 | **B12** | Start Part C at C2 | — |
@@ -175,19 +184,20 @@ Order runs from the smallest and safest change to the largest. One issue = one b
 | C# | GitHub issue | Repo | Done when |
 |---|---|---|---|
 | C1 | **#10** Claude Code setup: CLAUDE.md, ROADMAP.md, `.claude/settings.json` | tools | Merged by hand (B10) |
-| C2 | **#1** Remove the unused `fetch_servers.py.txt` draft and the empty `prepare_servers.py.txt` | tools | Files gone; README explains getting `servers.json` by hand from the API |
+| C1b | **#12** Correct CLAUDE.md, ROADMAP and `.claude/settings.json` after the first review (B11) | tools | Merged into `dev` |
+| C2 | **#1** Remove the unused `fetch_servers.py.txt` draft and the empty `prepare_servers.py.txt` | tools | Files gone; README explains getting `servers.json` by hand from the API; `requests` removed from the README's pip line; "Repository contents" table updated; decision made on `path.py.txt` (keep for #3 or remove) |
 | C3 | **#2** Fix the bot README: clone URL, companion repo link, click coordinates that match the code, `"cracked": false` = online-mode (not whitelisting) | tools | Every README statement matches the code |
 | C4 | **#3** Fresh-install guide in the README: Python, Git for Windows, Minecraft 1.21.4 + Fabric + exact mod versions, 1920x1080 fullscreen, WorldTools key F12, `servers.json` step, **set the log path on line 13 of the bot to your own** (the one manual edit), creating your own private archive repo | tools | Someone could follow it with no other help |
 | C5+C6 | **#4** Line endings: (a) `build_aip.py` writes a `.gitattributes` (`aips/** text=auto eol=crlf`) into any archive repo that has none; (b) add the same file **by hand** to the real archive | tools + real archive | A fresh clone of both the test archive and the real archive passes `--verify-only` |
 | C7 | **#5** Docs say M-3, not M-2: the README text built into `build_aip.py`, using ISO 14721:2025 / CCSDS 650.0-M-3 section numbers | tools | No "M-2" left |
 | C8 | **#6** Privacy: `build_aip.py` hides the Minecraft username (`Setting user:` lines) in future log excerpts; README and `access_rights.json` text describe the real visibility. Existing AIPs are not edited | tools | Dry run shows no username in excerpts |
 | C9 | **#7** AIP id collision: handle more than one same-second capture (`-b`, `-c`, ...) instead of crashing | tools | Tested with three fake captures |
-| C10 | **#11 (create it)** One home for the scripts: delete the copies of `build_aip.py` / `upload_aip.py` from the real archive; its README points to the tools repo | real archive (by hand) + tools README | Only one copy of each script |
+| C10 | **#13 or next free number (create it)** One home for the scripts: delete the copies of `build_aip.py` / `upload_aip.py` from the real archive; its README points to the tools repo | real archive (by hand) + tools README | Only one copy of each script |
 | C11 | **#8** OAIS Coordinate Updates: after a confirmed push, `upload_aip.py` writes the commit id into a new `storage_commit` column in `catalogue.csv` and commits it with the storage confirmation JSON (OAIS M-3 4.2.3.3, p.4-7) | tools | Test archive on GitHub shows the commit id and the confirmation file |
 | C12 | **#9** Session wrapper `run_session.bat`: build dry run → "continue? (y/n)" → build → upload; stops on error | tools | One double-click after a bot session |
 | C13 | No issue: the checklist below goes in the "Release v1.1" PR description | all | Checklist below |
 
-Suggested order: #10 → #1 → #2 → #3 → #5 → #4 → #7 → #6 → #11 → #8 → #9 → release.
+Suggested order: #10 → #12 → #1 → #2 → #3 → #5 → #4 → #7 → #6 → C10 issue → #8 → #9 → release.
 
 **C13 checklist (do it yourself, ideally on another Windows user account or a second PC):**
 1. Clone the tools repo into a new empty folder and follow only the README.
