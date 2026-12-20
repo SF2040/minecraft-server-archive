@@ -35,6 +35,20 @@ def load_servers():
             print(f"✗ Error: Unexpected JSON format")
             return []
         
+        # Drop repeated IPs from the API list (keep the first, newest copy)
+        seen_ips = set()
+        unique_servers = []
+        for server in servers:
+            ip = server.get('ip')
+            if ip in seen_ips:
+                continue
+            seen_ips.add(ip)
+            unique_servers.append(server)
+        removed = len(servers) - len(unique_servers)
+        servers = unique_servers
+        if removed:
+            print(f"✓ Removed {removed} duplicate servers ({len(servers)} unique)")
+
         print(f"✓ Loaded {len(servers)} servers from {SERVERS_FILE}")
         return servers
     except FileNotFoundError:
