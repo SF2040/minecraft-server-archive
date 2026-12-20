@@ -26,9 +26,10 @@ Downloaded worlds can then be packaged and uploaded using the companion [minecra
 ### Software
 - **Windows** (scripts use Windows paths and PyAutoGUI)
 - **Python 3.12**
+- **Java 8**
 - **Minecraft Java Edition 1.21.4** with the **Fabric** mod loader
-- **Screen resolution:** 1920x1080 recommended (coordinates may need adjustment otherwise)
-- A legitimate Minecraft account
+- **Screen resolution:** 1920x1080, taskbar hidden, windowed.
+- A Premium Minecraft account
 
 ### Python packages
 ```bash
@@ -38,21 +39,20 @@ pip install pyautogui requests
 ### Required Minecraft mods
 | Mod | Purpose |
 |---|---|
-| [Fabric API](https://modrinth.com/mod/fabric-api) | Mod loader dependency |
-| [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) | Mod loader dependency |
-| [Cloth Config](https://modrinth.com/mod/cloth-config) | Mod loader dependency |
+| [Fabric API](https://modrinth.com/mod/fabric-api) | Dependency |
+| [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) | Dependency |
+| [Cloth Config](https://modrinth.com/mod/cloth-config) | Dependency |
 | [Meteor Client](https://meteorclient.com/) | Structure detection via logs |
 | [Trouser Streak](https://anticope.pages.dev/addons/?addon=etianl%2FTrouser-Streak) | Meteor addon — provides BaseFinder module |
-| [Meteor Addons](https://www.meteoraddons.com/) | Extra Meteor modules |
 | [WorldTools](https://www.curseforge.com/minecraft/mc-mods/worldtools) | Downloads the world (F12) |
-| [ViaFabricPlus](https://modrinth.com/mod/viafabricplus) | Lets you join servers on other versions |
 | [Baritone](https://meteorclient.com/api/downloadBaritone) | Automated pathing |
 
 ### Optional (performance)
 - [ImmediatelyFast](https://modrinth.com/mod/immediatelyfast) — faster chunk loading
 - [Lithium](https://modrinth.com/mod/lithium) — general performance
 - [Sodium](https://modrinth.com/mod/sodium) + Sodium Extra — rendering performance
-
+- [Meteor Addons](https://www.meteoraddons.com/) - Extra Meteor modules
+- [ViaFabricPlus](https://modrinth.com/mod/viafabricplus) - Lets you join servers on other versions, (1.21.4 is generally not populated anymore.)
 ---
 
 ## Setup
@@ -72,7 +72,7 @@ pip install pyautogui requests
 
 Visit the server list API with your filters, for example:
 ```
-https://api.cornbread2100.com/v1/servers?limit=100&skip=0&sort=lastSeen&descending=true&playerLimit=20&version=1.16.5&descriptionVector=A+Minecraft+Server&vanilla=true
+https://api.cornbread2100.com/v1/servers?limit=100&skip=0&sort=lastSeen&descending=true&playerLimit=20&version=1.21.4&descriptionVector=A+Minecraft+Server&vanilla=true
 ```
 
 Copy the full JSON response and save it as `servers.json` in the repo folder.
@@ -83,7 +83,7 @@ To add more servers later, repeat with `skip=100`, `skip=200`, etc., and append 
 
 - **Meteor Client → BaseFinder:** enable the module and make sure it outputs to chat.
 - **WorldTools:** join any server, press F12, and confirm `[WorldTools] Saved...` appears in chat/logs. If not, check the keybind.
-- **Window:** use 1920x1080, windowed or fullscreen.
+- **Window:** use 1920x1080, borderless windowed, Windows taskbar hidden.
 
 ### 5. Adjust screen coordinates (if not on 1920x1080)
 
@@ -134,18 +134,13 @@ Each attempt is logged to `archival_log.txt` with the IP, port, outcome, and tim
 
 ---
 
-## Known limitations
+## Current limitations
 
-- Many downloaded worlds are duplicates or incomplete (small builds, partially rendered chunks).
-- The block whitelist that triggers "player build" detection can produce false positives (e.g. a single sapling).
-- Timing is fixed — slow servers may not finish downloading before disconnect.
+- Many downloaded worlds are duplicates or incomplete (small builds, partially rendered chunks). **WIP**
+- The BaseFinder module block whitelist may need extra configuration.
+- Timing is fixed — slow servers may not finish downloading before disconnect. **WIP**
 - Only tested on Windows at 1920x1080.
-
-### Planned improvements
-- Open chests to include their contents in the save
-- Refine the block whitelist to cut uninteresting downloads
-- Optimise timing and Baritone pathing
-- Automate API fetching into `servers.json`
+- Only tested on Minecraft 1.21.4
 
 ---
 
