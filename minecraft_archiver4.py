@@ -10,7 +10,7 @@ from pathlib import Path
 # Configuration
 SERVERS_FILE = "servers.json"
 LOG_FILE = "archival_log.txt"
-MINECRAFT_LOG_PATH = r"%APPDATA%\.minecraft\logs\latest.log"
+MINECRAFT_LOG_PATH = r"%APPDATA%\Roaming\.minecraft\logs\latest.log"
 WAIT_FOR_LOAD = 15  # Seconds to wait after joining server
 CHECK_INTERVAL = 2  # Seconds between log checks
 MAX_WAIT_TIME = 60  # Max seconds to wait for builds/download
