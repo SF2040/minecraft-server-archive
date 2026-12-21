@@ -358,6 +358,7 @@ Times without a time zone come from the archiving PC's local clock.
 Worlds were captured from public servers by joining as an ordinary client. The server owners and
 players were not asked for permission, rights are unknown, and worlds may contain player data
 (UUIDs in `playerdata/` and `stats/`). Keep this repository private until that is reviewed.
+The archiver's own Minecraft username is replaced with `<redacted>` in log excerpts.
 """
 
 REPRESENTATION = """# Representation Information - Minecraft Java Edition world captures
@@ -390,13 +391,15 @@ ACCESS_RIGHTS = {
     "source": "public Minecraft server joined as an ordinary client; no permission requested from owner or players",
     "licence": "none granted; rights stay with the server owners and players",
     "redistribution": "not cleared - do not make this repository public before review",
-    "personal_data": "world may contain player UUIDs and statistics (playerdata/, stats/)",
+    "personal_data": "world may contain player UUIDs and statistics (playerdata/, stats/); "
+                     "the archiver's Minecraft username is replaced with <redacted> in log excerpts",
 }
 
 
 def ensure_repo_docs(repo):
     for rel, text in (("README.md", README), ("docs/representation_information.md", REPRESENTATION),
-                      (".gitignore", "__pycache__/\n*.tmp\n.DS_Store\nThumbs.db\n")):
+                      (".gitignore", "__pycache__/\n*.tmp\n.DS_Store\nThumbs.db\n"),
+                      (".gitattributes", "aips/** text=auto eol=crlf\n")):
         p = repo / rel
         if not p.exists():
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -441,6 +444,10 @@ def main():
     blocks = parse_archival_log(a.archival_log)
     log_files, entries = load_minecraft_logs(a.logs)
     env = read_environment(entries)
+    users = sorted({m[1] for e in entries if (m := re.match(r"Setting user: (\S+)", e["msg"]))})
+    a.redact += users
+    if users:
+        print(f"hiding {len(users)} Minecraft username(s) found in 'Setting user:' lines")
     worlds, skipped = discover_worlds(a.saves)
     if a.only:
         worlds = {k: v for k, v in worlds.items() if k in a.only}
