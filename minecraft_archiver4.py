@@ -10,10 +10,12 @@ from pathlib import Path
 # Configuration
 SERVERS_FILE = "servers.json"
 LOG_FILE = "archival_log.txt"
-MINECRAFT_LOG_PATH = r"%APPDATA%\Roaming\.minecraft\logs\latest.log"
+MINECRAFT_LOG_PATH = os.path.expandvars(r"%APPDATA%\.minecraft\logs\latest.log")
 WAIT_FOR_LOAD = 15  # Seconds to wait after joining server
 CHECK_INTERVAL = 2  # Seconds between log checks
 MAX_WAIT_TIME = 60  # Max seconds to wait for builds/download
+EXPLORE_WAIT_TIME = 180  # Max seconds to wait for builds once the world has loaded
+ADVANCEMENTS_PATTERN = re.compile(r'Loaded \d+ advancements')  # Means the world has loaded
 
 def int_to_ip(ip_int):
     """Convert integer IP to standard format"""
@@ -132,6 +134,16 @@ def send_goto_command(x, y, z):
     # Press Enter to send
     pyautogui.press('enter')
     # LINE: Wait 1 second after sending command
+    time.sleep(1)
+
+def send_explore_command():
+    """Send #explore command in Minecraft chat (Baritone explores from the player's position)"""
+    log_event("Sending explore command: #explore")
+    pyautogui.press('t')
+    time.sleep(0.5)
+    pyautogui.write("#explore", interval=0.05)
+    time.sleep(0.3)
+    pyautogui.press('enter')
     time.sleep(1)
 
 def extract_coordinates(meteor_line):
@@ -274,9 +286,8 @@ def monitor_log_for_meteor(start_position=0, timeout=MAX_WAIT_TIME):
     
     start_time = time.time()
     last_position = start_position
-    
- 
-    
+    world_loaded = False
+
     while time.time() - start_time < timeout:
         try:
             with open(MINECRAFT_LOG_PATH, 'r', encoding='utf-8', errors='ignore') as f:
@@ -285,6 +296,12 @@ def monitor_log_for_meteor(start_position=0, timeout=MAX_WAIT_TIME):
                 last_position = f.tell()
                 
                 for line in new_lines:
+                    if not world_loaded and ADVANCEMENTS_PATTERN.search(line):
+                        world_loaded = True
+                        log_event(f"CONNECTED: {line.strip()}")
+                        timeout = EXPLORE_WAIT_TIME
+                        send_explore_command()
+
                     if '[Meteor]' in line:
                         log_event(f"BUILD DETECTED: {line.strip()}")
                         
