@@ -396,7 +396,8 @@ ACCESS_RIGHTS = {
 
 def ensure_repo_docs(repo):
     for rel, text in (("README.md", README), ("docs/representation_information.md", REPRESENTATION),
-                      (".gitignore", "__pycache__/\n*.tmp\n.DS_Store\nThumbs.db\n")):
+                      (".gitignore", "__pycache__/\n*.tmp\n.DS_Store\nThumbs.db\n"),
+                      (".gitattributes", "aips/** text=auto eol=crlf\n")):
         p = repo / rel
         if not p.exists():
             p.parent.mkdir(parents=True, exist_ok=True)
