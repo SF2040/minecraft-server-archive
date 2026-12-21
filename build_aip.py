@@ -513,8 +513,10 @@ def main():
                 mt = datetime.fromtimestamp((w["folder"] or max(w["zips"])[1]).stat().st_mtime)
                 stamp, time_source = mt.strftime("%Y%m%dT%H%M%S"), "file_modified_time"
             aip_id = f"{name}_{stamp}"
-            if (repo / "aips" / aip_id).exists():
-                aip_id += "-b"
+            base, suffix = aip_id, ord("b")
+            while (repo / "aips" / aip_id).exists():
+                aip_id = f"{base}-{chr(suffix)}"
+                suffix += 1
 
             notes = []
             if matched not in ("matched_by_time", "matched_by_ip_port_only"):
