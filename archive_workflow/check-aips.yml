@@ -1,0 +1,38 @@
+# Checks pull requests that add AIPs. The developer copies this file to .github/workflows/check-aips.yml
+# in the ARCHIVE repo. It does nothing in the tools repo.
+#
+# NEVER merge a contributor's pull request that touches .github/, even with a green tick: GitHub runs the
+# workflow file from the pull request itself, so it could have switched this check off.
+name: Check AIPs
+
+on:
+  pull_request:   # not pull_request_target: pull requests from forks get no secrets and a read-only token
+
+permissions:
+  contents: read
+
+jobs:
+  check-aips:
+    # The owner's own maintenance pull requests (README, workflow) are not AIP submissions
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the archive with the pull request merged in
+        uses: actions/checkout@v4
+        with:
+          path: archive
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Get the checker from the tools repo, so a pull request cannot change it
+        uses: actions/checkout@v4
+        with:
+          repository: SF2040/minecraft-server-archive
+          ref: main
+          path: tools
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the AIPs
+        run: python tools/check_pr.py --repo archive --base HEAD^1
