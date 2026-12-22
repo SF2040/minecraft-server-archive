@@ -8,22 +8,30 @@
   say in one plain sentence what it does. Keep each change small.
 - It is a demo: prefer the smallest change that works. Scripts use the Python standard library only
   (Python 3.12 or newer; the code itself needs 3.9+).
-- `ROADMAP.md` is the master plan. Part A = workflow, Part C = the v1.1 work list. Read it before planning.
+- `ROADMAP.md` (the master plan) is no longer in this repo: the developer keeps it privately. If you need it,
+  ask the developer for it. Never re-add it to the repo.
 
-## Current release: v1.1 (fixes only)
-- Work only on the GitHub Issue the developer names (#1–#9, #12, and the "scripts in one place" issue, whose
-  number is given when it is created; ROADMAP Part C maps them to C-rows). #10 is done. #11 is not an issue:
-  it is the PR for #10 (issues and PRs share one numbering). Don't add features, refactors
-  or "while I'm here" changes. Anything else goes in a note for the v2 backlog (ROADMAP Part D).
+## Releases
+- **v1.1 is released** (tag `v1.1`, on `main`). The AIP upload was tested end to end on a fresh PC against
+  `minecraft-archive-test`. How it works for users: `AIP_UPLOAD_GUIDE.md`.
+- In v1.1, `--repo` decides where AIPs go: the user's own private archive repo. External users cannot add
+  AIPs to the real archive (`minecraft-archive-AIPUPLOAD`) unless the developer makes them a collaborator.
+- **Next: v1.2.** External users fork the real archive, upload into their fork, and open a PR. An automatic
+  check verifies the AIPs, and the developer merges. Not built yet: don't describe it as working.
+- After v1.2 come a few more issue fixes, then **v2.0**. The bot will be deprecated in a later release, and
+  the roadmap and this file will be rewritten for v2.0.
+- Work only on the GitHub Issue the developer names. Don't add features, refactors or "while I'm here"
+  changes. Anything else goes in a note for the backlog.
 
 ## Where things are (Windows)
 ```
 C:\Dev\AutoArchiver\
   minecraft-server-archive\        THIS REPO (public). All code lives here.
-    minecraft_archiver4.py         the bot: DO NOT EDIT (see hard rules)
+    minecraft_archiver4.py         the bot: editable until v1.2, then deprecated (see hard rule 1)
     build_aip.py                   Ingest: world + logs -> AIP
     upload_aip.py                  Archival Storage: verify, commit, push, confirm
-    CLAUDE.md  ROADMAP.md  .claude\settings.json
+    AIP_UPLOAD_GUIDE.md            user guide: build + upload AIPs (v1.1)
+    CLAUDE.md  .claude\settings.json
   minecraft-archive-test\          private TEST archive: the only target for test runs
   minecraft-archive-AIPUPLOAD\     the REAL archive: read-only for Claude
 ```
@@ -31,8 +39,10 @@ C:\Dev\AutoArchiver\
 - To read the sibling folders, ask the developer to run `/add-dir ..\minecraft-archive-test`.
 
 ## Hard rules
-1. **Never edit `minecraft_archiver4.py`**, and never add hooks into it, unless the developer says in this
-   session that the "don't touch the bot" rule is lifted.
+1. **`minecraft_archiver4.py` may be edited, up to and including v1.2.** The "don't touch the bot" rule
+   is lifted until then, because the bot will be deprecated in a later release. Bot changes follow the
+   same loop as any other issue: plan first and wait for the developer's approval. Keep them to fixes for
+   the named issue. Don't do rewrites or add new features to the bot.
 2. **Never push, merge, rebase, force anything, or delete branches.** The developer pushes, opens PRs and
    merges. (These Git commands are also blocked in `.claude/settings.json`, for both the Bash and PowerShell
    tools.)
@@ -49,7 +59,7 @@ C:\Dev\AutoArchiver\
 7. Indent with 4 spaces, never tabs.
 8. If a task seems to need breaking a rule, stop and ask.
 
-## The loop for each issue (ROADMAP A5)
+## The loop for each issue
 1. **Plan mode first:** read the relevant files, propose a plan in plain English, and wait for approval.
 2. Confirm the current branch matches the issue number.
 3. Make the change and run the tests below.
@@ -94,11 +104,14 @@ C:\Dev\AutoArchiver\
   Minecraft username (`Setting user:` lines), which should be redacted (issue #6). `build_aip.py` already has a
   `--redact <text>` option and a `redact()` helper that hides Windows account names in paths.
 - `upload_aip.py` refuses to push to a public repo unless `--allow-public` is given. Don't suggest that flag.
-- The bot's log path on line 13 is hard-coded. In v1.1 it is documented (issue #3), not changed.
+- The bot's log path on line 13 is hard-coded as `%APPDATA%\Roaming\.minecraft\...`. Python does not
+  expand `%APPDATA%` in a plain string, and `%APPDATA%` already ends in `Roaming`, so this path is never
+  found. This is a known bug to fix in v1.2 (fix: `os.path.expandvars(r"%APPDATA%\.minecraft\logs\latest.log")`).
 
 ## OAIS vocabulary
 - SIP = world folder and logs. AIP = `aips/<ip>_<port>_<timestamp>/`.
 - Descriptive Information = `catalogue.csv`.
 - Ingest = `build_aip.py` (M-3 4.2.3.3). Archival Storage = `upload_aip.py` (M-3 4.2.3.4).
-- Coordinate Updates = writing the storage id (commit id) back into `catalogue.csv` (issue #8).
+- Coordinate Updates = writing the storage id (commit id) back into `catalogue.csv` (issue #8). Not in
+  v1.1: the commit id is only in `reports/storage_confirmation_<time>.json`.
 - Cite M-3 section numbers, never the 2012 M-2 ones.
