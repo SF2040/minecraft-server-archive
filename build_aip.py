@@ -33,8 +33,10 @@ import re
 import sys
 import tempfile
 import zipfile
+import zlib
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from urllib.parse import quote
 
 SCHEMA = "autoarchiver-aip/1"
 GITHUB_LIMIT = 95 * 1024 * 1024  # GitHub rejects files over 100 MB
@@ -47,6 +49,14 @@ SAVED_RE = re.compile(r"\[WorldTools\] Saved (?P<what>.+?) in dimension (?P<dim>
 ZIPPED_RE = re.compile(r"Finished zipping .+? with size (?P<src>[\d.]+ \w+) to (?P<zip>.+?\.zip) with size (?P<dst>[\d.]+ \w+)")
 GZ_LOG_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-\d+\.log\.gz$")
 
+# Files in a world that identify the person running the bot (a player UUID can be looked up to get the username)
+PLAYER_FILES = re.compile(r"(^|/)((playerdata|stats|advancements)/.*|level\.dat_old|WorldTools/Player Entry List\.csv)$")
+UUID_RE = re.compile(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+UUID_TAG = re.compile(rb"(\x0b\x00\x04UUID\x00\x00\x00\x04)(.{16})", re.S)  # the player's UUID in level.dat (NBT)
+CAPTURED_BY = re.compile(r"(\*\*(?:Captured By|Source World Name)\*\*: `)(?!null`|<redacted>`)[^`\n]*")
+# Hashes, ids and file paths in the JSON files: redacting inside these would break the AIP
+KEEP_FIELDS = {"sha256", "content_digest", "path", "aip_id", "content_file", "folder_name", "server_ip"}
+
 
 # --------------------------------------------------------------------------- helpers
 def sha256_file(path):
@@ -57,12 +67,28 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def folder_patterns(folder):
+    """Patterns for a custom Minecraft folder and the folders above it, which can contain a real name.
+    They match both kinds of slash and URL-style names such as Jane%20Doe."""
+    folder = PureWindowsPath(folder)
+    for p in (folder, *folder.parents):
+        if len(p.parts) < 2 or (len(p.parts) == 2 and p.parts[1].lower() == "users"):
+            break
+        parts = [f"(?:{re.escape(x)}|{re.escape(quote(x))})" for x in (p.parts[0].rstrip("\\/"), *p.parts[1:])]
+        yield re.compile(r"[\\/]+".join(parts) + r"(?![\w-])", re.I)
+
+
 def redact(text, extra):
-    """Hide the Windows account name in paths (and anything passed with --redact)."""
-    text = re.sub(r"(?i)([A-Z]:\\Users\\)[^\\\s]+", r"\1<redacted>", text)
+    """Hide player UUIDs, the Windows account name in paths, and everything in extra.
+    Folder patterns go first and names last: a replaced name inside a path would stop the path from matching."""
     for s in extra:
-        if s:
-            text = text.replace(s, "<redacted>")
+        if isinstance(s, re.Pattern):
+            text = s.sub("<redacted>", text)
+    text = re.sub(r"(?i)([A-Z]:[\\/]+Users[\\/]+)[^\\/:*?\"<>|'\r\n]+", r"\1<redacted>", text)
+    text = UUID_RE.sub("<redacted>", text)
+    for s in extra:
+        if isinstance(s, str) and s:
+            text = re.sub(re.escape(s), "<redacted>", text, flags=re.I)
     return text
 
 
@@ -72,7 +98,7 @@ def scrub(obj, extra):
     if isinstance(obj, list):
         return [scrub(x, extra) for x in obj]
     if isinstance(obj, dict):
-        return {k: scrub(v, extra) for k, v in obj.items()}
+        return {k: v if k in KEEP_FIELDS else scrub(v, extra) for k, v in obj.items()}
     return obj
 
 
@@ -206,7 +232,7 @@ def analyse_capture(entries, name, ip, port):
             break
     seg_end = len(entries)
     for j in range(start + 1, len(entries)):
-        if entries[j]["msg"].startswith("Connecting to ") or (entries[j]["tod"] - entries[start]["tod"]) % 86400 > 900:
+        if entries[j]["msg"].startswith(("Connecting to ", "Starting integrated minecraft server")) or (entries[j]["tod"] - entries[start]["tod"]) % 86400 > 900:
             seg_end = j
             break
     seg = entries[seg_start:seg_end]
@@ -266,6 +292,81 @@ def make_zip(folder, dest):
         for p in sorted(folder.rglob("*")):
             if p.is_file():
                 z.write(p, p.relative_to(folder).as_posix())
+
+
+def region_chunks(data):
+    """The unpacked chunks of a .mca region file."""
+    for k in range(0, min(4096, len(data)), 4):
+        off = int.from_bytes(data[k:k + 3], "big") * 4096
+        if off and off + 5 <= len(data):
+            chunk = data[off + 5:off + 4 + int.from_bytes(data[off:off + 4], "big")]
+            try:
+                yield zlib.decompress(chunk, 47)  # 47 = accept zlib or gzip
+            except zlib.error:
+                yield chunk
+
+
+def unpack_dat(data):
+    """The data inside a gzip or zlib compressed file (unchanged if it is neither)."""
+    try:
+        return zlib.decompress(data, 47)
+    except zlib.error:
+        return data
+
+
+def name_pattern(name):
+    """Finds a Minecraft username in world data in any upper/lower case, but not inside a longer word.
+    A colour code or the length byte that NBT stores before each text may touch the name."""
+    return re.compile(rb"(?i)(?:(?<![a-z0-9_])|(?<=\xc2\xa7[0-9a-fk-or])|(?<=\x00[0-9a-z_]))(?<!minecraft:)"
+                      + re.escape(name.encode()) + rb"(?![a-z0-9_])")
+
+
+def clean_world(src, dest, names):
+    """Copy a world zip without player files, the archiver's own player UUID and their Minecraft username.
+    Returns (essential files that still contain them, the archiver's UUIDs). The world must not be stored if
+    there are any such files."""
+    blocked = []
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zout:
+        # The archiver's own UUID is the player in level.dat. Other captured players have player files too
+        in_files = {m[0].lower().replace("-", "") for n in zin.namelist()
+                    if PLAYER_FILES.search(n) and (m := UUID_RE.search(n))}
+        in_level = {m[2].hex() for n in zin.namelist() if n.endswith("level.dat")
+                    for m in UUID_TAG.finditer(unpack_dat(zin.read(n)))} - {"0" * 32}
+        own = (in_level & in_files) or in_level or in_files
+        ids = [f(u) for u in own for f in (bytes.fromhex, str.encode, lambda u: dashed(u).encode())]
+        patterns = [name_pattern(n) for n in names]
+
+        def private(data, whole_words):
+            return any(x in data for x in ids) or (any(p.search(data) for p in patterns) if whole_words
+                                                   else any(n.lower().encode() in data.lower() for n in names))
+
+        for info in zin.infolist():
+            if info.is_dir() or PLAYER_FILES.search(info.filename):
+                continue
+            data = zin.read(info)
+            essential = info.filename.endswith((".mca", ".mcc", "level.dat", "Capture Metadata.md"))
+            if info.filename.endswith("level.dat"):
+                plain = UUID_TAG.sub(lambda m: m[1] + bytes(16), unpack_dat(data))
+                data, parts = gzip.compress(plain, mtime=0), [plain]
+            elif info.filename.endswith("Capture Metadata.md"):
+                data = CAPTURED_BY.sub(r"\1<redacted>", data.decode("utf-8", "replace")).encode()
+                parts = [data]
+            elif info.filename.endswith(".mca"):
+                parts = region_chunks(data)
+            else:
+                parts = [unpack_dat(data)]
+            if any(private(p, essential or info.filename.endswith(".dat")) for p in parts):
+                if essential:
+                    blocked.append(info.filename)
+                continue  # anything else (e.g. a scoreboard naming the player) is left out
+            if not essential and private(info.filename.encode(), True):
+                continue
+            zout.writestr(zipfile.ZipInfo(info.filename, info.date_time), data, zipfile.ZIP_DEFLATED, 9)
+    return blocked, own
+
+
+def dashed(uuid):
+    return "-".join((uuid[:8], uuid[8:12], uuid[12:16], uuid[16:20], uuid[20:]))
 
 
 def inventory_zip(path):
@@ -356,9 +457,9 @@ Times without a time zone come from the archiving PC's local clock.
 
 ## Access rights - read before sharing
 Worlds were captured from public servers by joining as an ordinary client. The server owners and
-players were not asked for permission, rights are unknown, and worlds may contain player data
-(UUIDs in `playerdata/` and `stats/`). Keep this repository private until that is reviewed.
-The archiver's own Minecraft username is replaced with `<redacted>` in log excerpts.
+players were not asked for permission and rights are unknown, so nothing here is cleared for reuse.
+The archiver's own player files, player ID and Minecraft username are removed from new AIPs, but
+worlds and log excerpts may still name other players.
 """
 
 REPRESENTATION = """# Representation Information - Minecraft Java Edition world captures
@@ -387,12 +488,12 @@ ViaFabricPlus (version compatibility).
 """
 
 ACCESS_RIGHTS = {
-    "repository_visibility": "private while the prototype is tested",
+    "repository_visibility": "set by the repository owner; the main project archive is public",
     "source": "public Minecraft server joined as an ordinary client; no permission requested from owner or players",
     "licence": "none granted; rights stay with the server owners and players",
-    "redistribution": "not cleared - do not make this repository public before review",
-    "personal_data": "world may contain player UUIDs and statistics (playerdata/, stats/); "
-                     "the archiver's Minecraft username is replaced with <redacted> in log excerpts",
+    "redistribution": "not cleared - rights have not been reviewed",
+    "personal_data": "the archiver's own player files, player UUID and Minecraft username are removed; "
+                     "the world and log excerpt may still name other players",
 }
 
 
@@ -416,6 +517,24 @@ def read_catalogue(path):
         return []
     with open(path, newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
+
+
+def catalogue_row(pdi, manifest):
+    """The catalogue.csv row of an AIP, taken only from its own files (so check_pr.py can compare the two)."""
+    ref, prov, context, fixity = pdi["reference"], pdi["provenance"], pdi["context"], pdi["fixity"]
+    saved = prov["capture"]["saved"] if prov["capture"] else []
+    c = context["coordinates"]
+    row = {"aip_id": manifest["aip_id"], "server_ip": ref["server_ip"], "server_port": ref["server_port"],
+           "country": context["country"] or "",
+           "minecraft_version": context["minecraft_version_reported"] or prov["tools"]["minecraft"] or "",
+           "captured_local": ref["captured_local"] or "", "qa_status": manifest["qa_status"],
+           "worldtools_saved": str(bool(saved)).lower() if prov["capture"] else "",
+           **{k: sum(s[k] for s in saved) for k in ("chunks", "entities", "players", "containers")},
+           "trigger": "meteor_build" if context["trigger_line"] else "none_recorded",
+           "coordinates": f"{c['x']} {c['y']} {c['z']}" if c else "",
+           "zip_bytes": fixity["size_bytes"], "files": fixity["file_count"], "sha256": fixity["sha256"],
+           "content_digest": fixity["content_digest"], "ingested_utc": manifest["created_utc"]}
+    return {k: str(v) for k, v in row.items()}
 
 
 def append_catalogue(path, row):
@@ -446,8 +565,13 @@ def main():
     env = read_environment(entries)
     users = sorted({m[1] for e in entries if (m := re.match(r"Setting user: (\S+)", e["msg"]))})
     a.redact += users
+    a.redact = names = [x for x in a.redact if x]
     if users:
         print(f"hiding {len(users)} Minecraft username(s) found in 'Setting user:' lines")
+    elif not names:
+        print("WARNING: your Minecraft username is not in these logs, so it cannot be hidden. "
+              "Run again with --redact <your Minecraft username>.")
+    a.redact = [*names, *folder_patterns(Path(a.saves).resolve().parent)]
     worlds, skipped = discover_worlds(a.saves)
     if a.only:
         worlds = {k: v for k, v in worlds.items() if k in a.only}
@@ -455,8 +579,8 @@ def main():
 
     catalogue_path = repo / "catalogue.csv"
     known = {r["content_digest"] for r in read_catalogue(catalogue_path)}
-    report = {"run_utc": now.isoformat(), "saves": str(a.saves), "log_files": log_files,
-              "archival_log_visits": len(blocks), "skipped_not_server_worlds": skipped, "worlds": []}
+    report = {"run_utc": now.isoformat(), "saves": Path(a.saves).name, "log_files": log_files,
+              "archival_log_visits": len(blocks), "skipped_not_server_worlds": len(skipped), "worlds": []}
     if not a.dry_run:
         ensure_repo_docs(repo)
 
@@ -483,6 +607,15 @@ def main():
                 zip_bad, inv, digest = inventory_zip(zip_tmp)
             except zipfile.BadZipFile as e:
                 zip_bad, inv, digest = f"unreadable zip: {e}", [], ""
+
+            # ---- Remove the archiver's own player data. Older AIPs were stored with it, so remember that digest too
+            original_digest, blocked = digest, []
+            if zip_bad is None:
+                cleaned = Path(tmp) / f"{name}.clean.zip"
+                blocked, own_ids = clean_world(zip_tmp, cleaned, names)
+                a.redact += sorted(own_ids)
+                zip_tmp = cleaned
+                zip_bad, inv, digest = inventory_zip(zip_tmp)
             zip_size = zip_tmp.stat().st_size
 
             # ---- Quality assurance
@@ -495,7 +628,13 @@ def main():
                 item["outcome"] = "not stored (" + status + ")"
                 print(f"  {name:28} {status.upper():10} not stored")
                 continue
-            if digest in known:
+            if not re.fullmatch(r"[\d.]+", ip) and any(n.lower() in ip.lower() for n in names):
+                blocked.append("the server address")
+            if blocked:
+                item["outcome"] = "not stored (the archiver's Minecraft name or ID is inside the world data)"
+                print(f"  {name:28} PRIVATE    not stored: your Minecraft name or ID is inside {blocked[0]}")
+                continue
+            if digest in known or original_digest in known:
                 item["outcome"] = "duplicate of an existing AIP, skipped"
                 print(f"  {name:28} duplicate - already archived")
                 continue
@@ -549,7 +688,8 @@ def main():
                     "discovery_and_visit": py,
                     "capture": ({"worldtools_saved": confirmed, "saved": cap["saved"],
                                  "capture_metadata_saved": cap["capture_metadata_saved"],
-                                 "worldtools_zip": cap["worldtools_zip"], "errors": cap["errors"]} if cap else None),
+                                 "worldtools_zip": cap["worldtools_zip"], "errors": cap["errors"],
+                                 "storage_error": cap["storage_error"]} if cap else None),
                     "custody": [
                         {"event": "captured", "by": "Auto-Archiver", "when_local": cap_local.isoformat() if cap_local else None},
                         {"event": "ingested_into_aip", "by": "build_aip.py", "when_utc": now.isoformat(), "source": source}],
@@ -565,10 +705,10 @@ def main():
                 "fixity": {"algorithm": "sha256", "content_file": f"content/{name}.zip",
                            "sha256": sha256_file(zip_tmp), "size_bytes": zip_size, "file_count": len(inv),
                            "content_digest": digest, "inventory": inv},
-                "access_rights": ACCESS_RIGHTS,
+                "access_rights": {**ACCESS_RIGHTS, "archiver_player_data_removed": True,
+                                  "archiver_username_hidden": bool(names)},
             }
             item.update(outcome=f"ingested as {aip_id}", aip_id=aip_id, notes=notes)
-            trig = "meteor_build" if (py and py["build_detected_line"]) else "none_recorded"
             print(f"  {name:28} {status.upper():10} -> {aip_id}")
             if a.dry_run:
                 continue
@@ -578,30 +718,21 @@ def main():
             build.mkdir(parents=True, exist_ok=True)
             (build / "content").mkdir(exist_ok=True)
             (build / "content" / f"{name}.zip").write_bytes(zip_tmp.read_bytes())
+            pdi = scrub(pdi, a.redact)
             for k, v in pdi.items():
                 write_json(build / "pdi" / f"{k}.json", v, a.redact)
             excerpt = "\n".join(cap["excerpt"]) if cap else "(no Minecraft log lines found for this world)"
             (build / "pdi" / "session_log_excerpt.txt").write_text(redact(excerpt, a.redact) + "\n", encoding="utf-8")
             files = [{"path": p.relative_to(build).as_posix(), "size": p.stat().st_size, "sha256": sha256_file(p)}
                      for p in sorted(build.rglob("*")) if p.is_file()]
-            write_json(build / "aip.json", {
+            manifest = {
                 "schema": SCHEMA, "aip_id": aip_id, "created_utc": now.isoformat(), "qa_status": status,
                 "qa_checks": checks, "representation_information": "../../docs/representation_information.md",
-                "files": files}, a.redact)
+                "files": files}
+            write_json(build / "aip.json", manifest, a.redact)
             build.rename(final)
 
-            sv = (cap["saved"] if cap else [])
-            append_catalogue(catalogue_path, {
-                "aip_id": aip_id, "server_ip": ip, "server_port": port,
-                "country": (py or {}).get("country") or "", "minecraft_version": (py or {}).get("version") or env["minecraft"] or "",
-                "captured_local": cap_local.isoformat() if cap_local else "", "qa_status": status,
-                "worldtools_saved": "" if confirmed is None else str(confirmed).lower(),
-                "chunks": sum(s["chunks"] for s in sv), "entities": sum(s["entities"] for s in sv),
-                "players": sum(s["players"] for s in sv), "containers": sum(s["containers"] for s in sv),
-                "trigger": trig,
-                "coordinates": (lambda c: f"{c['x']} {c['y']} {c['z']}" if c else "")((py or {}).get("coordinates")),
-                "zip_bytes": zip_size, "files": len(inv), "sha256": pdi["fixity"]["sha256"],
-                "content_digest": digest, "ingested_utc": now.isoformat()})
+            append_catalogue(catalogue_path, catalogue_row(pdi, manifest))
             known.add(digest)
 
     counts = {}
