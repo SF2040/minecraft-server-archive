@@ -42,8 +42,12 @@ writes nothing.
 ```
 python build_aip.py --saves "%APPDATA%\.minecraft\saves" --logs "%APPDATA%\.minecraft\logs" --archival-log "archival_log.txt" --repo "..\my-minecraft-archive" --dry-run
 ```
-Then run the same command again without `--dry-run`. `--archival-log` is the `archival_log.txt` the bot
-wrote in the folder you ran it from.
+Then run the same command again without `--dry-run`.
+
+`--archival-log` must be the `archival_log.txt` the bot wrote in the folder you started it from. The one that
+comes with the tools repo is blank. If you started the bot from another folder, give the full path to that
+log. To check it, look at the `archival_log: ... server visits` line of the dry run: the build stops if there
+are 0 visits, and warns about worlds with no visit in the log.
 
 Useful options:
 - `--only 1.2.3.4_25565` builds only that world (you can repeat it).
@@ -80,6 +84,9 @@ docs/representation_information.md   how to open the worlds
 README.md, .gitattributes, .gitignore  written on the first build
 ```
 
+Each new AIP records the Auto-Archiver version that built it (e.g. `v1.2`): see `auto_archiver` under `tools` in
+`pdi/provenance.json`. AIPs built with v1.1 or earlier don't have this line.
+
 Never edit or re-save files under `aips/`. Any change breaks their hashes, and the next upload stops.
 
 ## Common problems
@@ -90,6 +97,7 @@ Never edit or re-save files under `aips/`. Any change breaks their hashes, and t
 | `user.name` / `user.email` | Run the two `git config` commands from setup step 3. |
 | Authentication / sign-in | Sign in when the browser window opens. |
 | `not a git repository` / `No 'origin' remote` | Clone the archive repo from GitHub. Don't create the folder by hand. |
+| `STOPPED: 0 server visits` | The `archival_log.txt` is blank or the wrong one. Use the one in the folder you started the bot from. |
 | `INTEGRITY PROBLEMS` | A file in an AIP was changed or deleted. Nothing was uploaded. Restore the file from GitHub. |
 | `Files over GitHub's 100 MB limit` | That world is too big for GitHub. Remove that AIP folder before it is uploaded. |
 

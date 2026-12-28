@@ -20,6 +20,8 @@
   check verifies the AIPs, and the developer merges. Not built yet: don't describe it as working.
 - After v1.2 come a few more issue fixes, then **v2.0**. The bot will be deprecated in a later release, and
   the roadmap and this file will be rewritten for v2.0.
+- **Before tagging any release** (v1.3, v2.0, ...), set `VERSION` near the top of `build_aip.py` to the new tag.
+  Every new AIP records it in `pdi/provenance.json` (issue #32).
 - Work only on the GitHub Issue the developer names. Don't add features, refactors or "while I'm here"
   changes. Anything else goes in a note for the backlog.
 
@@ -83,7 +85,7 @@ C:\Dev\AutoArchiver\
 - `%APPDATA%` only works in cmd.exe. In PowerShell write `$env:APPDATA`; in Claude's Bash tool write `$APPDATA`.
 - Ingest dry run (PowerShell form):
   `python build_aip.py --saves "$env:APPDATA\.minecraft\saves" --logs "$env:APPDATA\.minecraft\logs" --archival-log "<bot folder>\archival_log.txt" --repo "..\minecraft-archive-test" --dry-run`
-  The `archival_log.txt` in this repo is empty, so against it every world shows "no_entry_in_archival_log".
+  The `archival_log.txt` in this repo is empty, so against it the build stops with "0 server visits".
   Ask the developer for the path of the real log in the bot's run folder.
 - Integrity check (read-only): `python upload_aip.py --repo "..\minecraft-archive-test" --verify-only`
 - Upload preview: `python upload_aip.py --repo "..\minecraft-archive-test" --dry-run`
