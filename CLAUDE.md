@@ -83,7 +83,7 @@ C:\Dev\AutoArchiver\
 - `%APPDATA%` only works in cmd.exe. In PowerShell write `$env:APPDATA`; in Claude's Bash tool write `$APPDATA`.
 - Ingest dry run (PowerShell form):
   `python build_aip.py --saves "$env:APPDATA\.minecraft\saves" --logs "$env:APPDATA\.minecraft\logs" --archival-log "<bot folder>\archival_log.txt" --repo "..\minecraft-archive-test" --dry-run`
-  The `archival_log.txt` in this repo is empty, so against it every world shows "no_entry_in_archival_log".
+  The `archival_log.txt` in this repo is empty, so against it the build stops with "0 server visits".
   Ask the developer for the path of the real log in the bot's run folder.
 - Integrity check (read-only): `python upload_aip.py --repo "..\minecraft-archive-test" --verify-only`
 - Upload preview: `python upload_aip.py --repo "..\minecraft-archive-test" --dry-run`

@@ -177,8 +177,9 @@ def submission_problems(aip, row):
         if (manifest["aip_id"], ref["aip_id"], fixity["content_file"], ref["server_ip"], str(ref["server_port"])) != \
                 (aip.name, aip.name, content, world["ip"], world["port"]):
             problems.append("the AIP id or server address is not the same in every file")
-        if not (prov["discovery_and_visit"] or prov["capture"]):
-            problems.append("no log shows that this world came from a server")
+        if not prov["discovery_and_visit"]:
+            problems.append("no visit in archival_log.txt matches this world: delete this AIP folder and its catalogue.csv "
+                            "row, then build it again with the archival_log.txt from the folder the bot was started from")
         if not (rights.get("archiver_player_data_removed") is True and rights.get("archiver_username_hidden") is True):
             problems.append("your Minecraft username may still be in it: delete this AIP folder and its catalogue.csv "
                             "row, then build it again with --redact <your Minecraft username>")

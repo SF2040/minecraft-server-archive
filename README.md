@@ -134,13 +134,21 @@ gh auth login
 
 **When you have collected enough worlds**, run these in Command Prompt from this folder:
 ```
+python build_aip.py --saves "%APPDATA%\.minecraft\saves" --logs "%APPDATA%\.minecraft\logs" --archival-log "archival_log.txt" --repo "..\my-aips" --dry-run
 python build_aip.py --saves "%APPDATA%\.minecraft\saves" --logs "%APPDATA%\.minecraft\logs" --archival-log "archival_log.txt" --repo "..\my-aips"
 python upload_aip.py --repo "..\my-aips" --submit-pr --dry-run
 python upload_aip.py --repo "..\my-aips" --submit-pr
 ```
-1. The first command packages your downloaded worlds into the folder `my-aips`.
-2. The second shows what would be sent, and sends nothing.
-3. The third forks the archive, adds your worlds to it and opens the pull request.
+1. The first command shows what would be packaged, and writes nothing. Check its `archival_log: ... server visits`
+   line and any warnings.
+2. The second packages your downloaded worlds into the folder `my-aips`.
+3. The third shows what would be sent, and sends nothing.
+4. The fourth forks the archive, adds your worlds to it and opens the pull request.
+
+**Use the right `archival_log.txt`:** the bot writes it in the folder you started the bot from. The one that comes
+with this repo is blank. If you started the bot from another folder, put the full path to that log after
+`--archival-log`. The build stops if the log has 0 server visits, and warns about worlds with no visit in it. Worlds
+without a visit cannot be sent.
 
 An automatic check then runs on the pull request, and the owner reviews and merges it. Run the same commands
 again whenever you have more worlds, or if the pull request has a conflict: an open pull request is updated.
@@ -148,7 +156,7 @@ again whenever you have more worlds, or if the pull request has a conflict: an o
 **What becomes public:** the server worlds, their Minecraft log lines and your GitHub username. Your Minecraft
 username, player ID and player files, your Windows account name and the names of your other worlds are left out.
 Worlds from servers on a home network are not sent.
-If the first command warns that it cannot find your Minecraft username, delete `my-aips` and run it again with
+If the build warns that it cannot find your Minecraft username, delete `my-aips` and run it again with
 `--redact <your Minecraft username>`.
 
 ---
