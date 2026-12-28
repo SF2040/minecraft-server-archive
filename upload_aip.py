@@ -45,6 +45,7 @@ from build_aip import (CAPTURED_BY, NAME_RE, PLAYER_FILES, UUID_RE, UUID_TAG, ap
                        inventory_zip, read_catalogue, run_qa, write_json)
 
 LIMIT = 95 * 1024 * 1024
+PUSH_TRIES = 3  # how many times a normal upload tries the push before it stops
 ARCHIVE = "SF2040/minecraft-archive-AIPUPLOAD"  # where --submit-pr sends pull requests
 BRANCH = "aip-submission"                       # the one branch it uses on the contributor's fork
 PR_LIMIT = 1500 * 1024 * 1024                   # GitHub refuses pushes over 2 GB
@@ -447,12 +448,23 @@ def main():
     try:
         git(repo, "commit", "-m", msg)
         branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-        git(repo, "push", "-u", "origin", "HEAD")
     except RuntimeError as e:
         print(e)
         print("\nIf this mentions 'user.name' or 'user.email', run:\n  git config --global user.name \"Your Name\"\n"
-              "  git config --global user.email \"you@example.com\"\nIf it mentions authentication, sign in when the browser opens.")
+              "  git config --global user.email \"you@example.com\"")
         return 1
+    for attempt in range(1, PUSH_TRIES + 1):
+        try:
+            git(repo, "push", "-u", "origin", "HEAD")
+            break
+        except RuntimeError as e:
+            print(f"Upload failed (try {attempt} of {PUSH_TRIES}).")
+            if attempt == PUSH_TRIES:
+                print(f"\n{e}\n\nUpload failed after {PUSH_TRIES} tries. Your AIPs are saved in a commit on this PC, "
+                      "but they are NOT confirmed on GitHub.\nCheck your internet connection and GitHub sign-in, then run:\n"
+                      f'  git -C "{repo.resolve()}" push -u origin HEAD')
+                return 1
+            time.sleep(5)
 
     # 4. Storage confirmation: ask the remote what it holds
     local = git(repo, "rev-parse", "HEAD")
