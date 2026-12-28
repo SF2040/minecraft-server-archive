@@ -84,6 +84,7 @@ To add more servers later, repeat with `skip=100`, `skip=200`, etc., and append 
 - **Meteor Client → BaseFinder:** enable the module and make sure it outputs to chat.
 - **WorldTools:** join any server, press F12, and confirm `[WorldTools] Saved...` appears in chat/logs. If not, check the keybind.
 - **Window:** use 1920x1080, borderless windowed, Windows taskbar hidden.
+- Insert the Meteor modules config [Click here to view config](./meteor-config.txt) Simply open up the meteor modules (R-Shift) and Ctrl+V
 
 ### 5. Adjust screen coordinates (if not on 1920x1080)
 
