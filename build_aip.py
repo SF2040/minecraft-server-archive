@@ -561,6 +561,11 @@ def main():
 
     repo, now = Path(a.repo), datetime.now(timezone.utc)
     blocks = parse_archival_log(a.archival_log)
+    if not blocks:
+        print(f"STOPPED: 0 server visits in {Path(a.archival_log).resolve()}\n"
+              "This is a blank or wrong archival_log.txt, so country, capture time and coordinates would be lost.\n"
+              "Set --archival-log to the archival_log.txt in the folder the bot was started from. Nothing was written.")
+        return 1
     log_files, entries = load_minecraft_logs(a.logs)
     env = read_environment(entries)
     users = sorted({m[1] for e in entries if (m := re.match(r"Setting user: (\S+)", e["msg"]))})
@@ -584,6 +589,7 @@ def main():
     if not a.dry_run:
         ensure_repo_docs(repo)
 
+    no_visit = []
     for name, w in sorted(worlds.items()):
         ip, port = w["ip"], w["port"]
         wt_epoch = max(w["zips"])[0] if w["zips"] else None
@@ -666,6 +672,8 @@ def main():
             notes = []
             if matched not in ("matched_by_time", "matched_by_ip_port_only"):
                 notes.append(f"no usable archival_log.txt entry ({matched}); discovery details unavailable")
+                no_visit.append((name, "its visit is more than 30 minutes from the capture" if matched == "time_mismatch"
+                                 else "no visit to this server in the log"))
             if matched == "matched_by_ip_port_only":
                 notes.append("archival_log entry matched on ip:port only (no Minecraft log timing)")
             if py and py["python_log_download_timeout"]:
@@ -742,6 +750,13 @@ def main():
     if not a.dry_run and report["worlds"]:
         write_json(repo / "reports" / f"ingest_{now.strftime('%Y%m%dT%H%M%SZ')}.json", report, a.redact)
     print("done." + ("  (dry run - nothing written)" if a.dry_run else f"  Archive folder: {repo}"))
+    if no_visit:
+        print(f"WARNING: {len(no_visit)} world(s) have no matching visit in {Path(a.archival_log).resolve()}:")
+        for name, reason in no_visit:
+            print(f"  - {name}: {reason}")
+        print("Their country, coordinates and trigger are blank, and they cannot be sent with --submit-pr.\n"
+              "If this is the wrong archival_log.txt, " + ("use the right one for the real build." if a.dry_run else
+              "delete their AIP folders and catalogue.csv rows, then build again with the right one."))
     if skipped:
         print(f"  ignored (not <ip>_<port> worlds): {', '.join(skipped)}")
 
