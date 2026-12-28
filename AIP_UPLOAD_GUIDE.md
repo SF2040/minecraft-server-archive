@@ -84,6 +84,9 @@ docs/representation_information.md   how to open the worlds
 README.md, .gitattributes, .gitignore  written on the first build
 ```
 
+Each new AIP records the Auto-Archiver version that built it (e.g. `v1.2`): see `auto_archiver` under `tools` in
+`pdi/provenance.json`. AIPs built with v1.1 or earlier don't have this line.
+
 Never edit or re-save files under `aips/`. Any change breaks their hashes, and the next upload stops.
 
 ## Common problems
