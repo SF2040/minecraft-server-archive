@@ -38,6 +38,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PureWindowsPath
 from urllib.parse import quote
 
+VERSION = "v1.2"  # Auto-Archiver release, saved in every new AIP. Change it BEFORE tagging each release
 SCHEMA = "autoarchiver-aip/1"
 GITHUB_LIMIT = 95 * 1024 * 1024  # GitHub rejects files over 100 MB
 
@@ -691,7 +692,7 @@ def main():
                               "time_source": time_source},
                 "provenance": {
                     "producer": "Auto-Archiver (Python/PyAutoGUI bot driving Minecraft)",
-                    "tools": {"minecraft": env["minecraft"], "fabric_loader": env["fabric_loader"],
+                    "tools": {"auto_archiver": VERSION, "minecraft": env["minecraft"], "fabric_loader": env["fabric_loader"],
                               "mods": env["mods"]},
                     "discovery_and_visit": py,
                     "capture": ({"worldtools_saved": confirmed, "saved": cap["saved"],

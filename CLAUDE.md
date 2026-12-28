@@ -20,6 +20,8 @@
   check verifies the AIPs, and the developer merges. Not built yet: don't describe it as working.
 - After v1.2 come a few more issue fixes, then **v2.0**. The bot will be deprecated in a later release, and
   the roadmap and this file will be rewritten for v2.0.
+- **Before tagging any release** (v1.3, v2.0, ...), set `VERSION` near the top of `build_aip.py` to the new tag.
+  Every new AIP records it in `pdi/provenance.json` (issue #32).
 - Work only on the GitHub Issue the developer names. Don't add features, refactors or "while I'm here"
   changes. Anything else goes in a note for the backlog.
 
