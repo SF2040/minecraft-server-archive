@@ -207,8 +207,8 @@ def join_server(ip, port):
     safe_click(950, 522, delay=3)
     
     # Wait additional 4 seconds to reach 7-second mark total
-    # LINE: Wait 4 seconds (total 7 seconds after join click)
-    time.sleep(8)
+    # LINE: Wait 12 seconds (total 15 seconds after join click)
+    time.sleep(12)
     
     ### Move mouse left 10px then right 20px to trigger rendering
     current_x, current_y = pyautogui.position()
@@ -452,10 +452,10 @@ def process_server(server):
 def main():
     """Main automation loop"""
     print("\n" + "="*60)
-    print("MINECRAFT SERVER AUTO ARCHIVER")
+    print("MINECRAFT SERVER AUTO ARCHIVER v1.2")
     print("="*60)
     print("\nIMPORTANT:")
-    print("1. Make sure Minecraft is running with Meteor + WorldTools")
+    print("1. Make sure Minecraft is running with Meteor + WorldTools at Fullscreen 1920x1080 resolution")
     print("2. Be at the main menu or multiplayer screen")
     print("3. Don't touch mouse/keyboard during automation")
     print("4. Press Ctrl+C to stop at any time")
@@ -499,7 +499,7 @@ def main():
     
     # Final summary
     print("\n" + "="*60)
-    print("ARCHIVAL COMPLETE")
+    print("ARCHIVAL COMPLETE, Please contribute to the archival repo following 'How to Contribute' in the README.md")
     print("="*60)
     print(f"Total servers: {len(servers)}")
     print(f"Downloaded: {results['downloaded']}")
