@@ -13,8 +13,10 @@ LOG_FILE = "archival_log.txt"
 MINECRAFT_LOG_PATH = os.path.expandvars(r"%APPDATA%\.minecraft\logs\latest.log")
 WAIT_FOR_LOAD = 15  # Seconds to wait after joining server
 CHECK_INTERVAL = 2  # Seconds between log checks
-MAX_WAIT_TIME = 60  # Max seconds to wait for builds/download
+MAX_WAIT_TIME = 60  # Max seconds to wait for the world to load
 EXPLORE_WAIT_TIME = 180  # Max seconds to wait for builds once the world has loaded
+GOTO_WAIT_TIME = 60  # Max seconds to wait for #goto to reach the build
+BUILD_EXPLORE_TIME = 60  # Seconds to explore for more builds after reaching the first one
 ADVANCEMENTS_PATTERN = re.compile(r'Loaded \d+ advancements')  # Means the world has loaded
 
 def int_to_ip(ip_int):
@@ -204,9 +206,8 @@ def join_server(ip, port):
     # LINE: Mouse move to (950, 522), click, wait 3 seconds
     safe_click(950, 522, delay=3)
     
-    # Wait additional 4 seconds to reach 7-second mark total
-    # LINE: Wait 4 seconds (total 7 seconds after join click)
-    time.sleep(8)
+    # LINE: Wait 12 seconds (total 15 seconds after join click)
+    time.sleep(12)
     
     ### Move mouse left 10px then right 20px to trigger rendering
     current_x, current_y = pyautogui.position()
@@ -282,6 +283,7 @@ def handle_connection_failure():
     time.sleep(1)
 
 def monitor_log_for_meteor(start_position=0, timeout=MAX_WAIT_TIME):
+    """Wait for a build. Returns (build found, #goto sent, log position reached)"""
     log_event("Monitoring for player builds...")
     
     start_time = time.time()
@@ -307,10 +309,11 @@ def monitor_log_for_meteor(start_position=0, timeout=MAX_WAIT_TIME):
                         
                         # Extract coordinates and send goto command
                         x, y, z = extract_coordinates(line)
-                        if x is not None and y is not None and z is not None:
+                        goto_sent = x is not None and y is not None and z is not None
+                        if goto_sent:
                             send_goto_command(x, y, z)
                         
-                        return True
+                        return True, goto_sent, last_position
         except Exception as e:
             log_event(f"Error reading log: {e}")
         
@@ -318,7 +321,7 @@ def monitor_log_for_meteor(start_position=0, timeout=MAX_WAIT_TIME):
         time.sleep(CHECK_INTERVAL)
     
     log_event("No builds detected within timeout")
-    return False
+    return False, False, last_position
 
 def trigger_world_download():
     """Press F12 to trigger WorldTools download"""
@@ -327,19 +330,17 @@ def trigger_world_download():
     # LINE: Wait 2 seconds after F12
     time.sleep(2)
 
-def wait_for_download_complete(timeout=MAX_WAIT_TIME):
-    """Monitor log for WorldTools completion message"""
-    log_event("Waiting for download to complete...")
+def wait_for_download_complete(goto_sent, start_position):
+    """Walk to the build, then #explore for more builds while WorldTools captures"""
+    log_event("Capturing while walking to the build and exploring...")
     
     start_time = time.time()
-    last_position = 0
+    last_position = start_position
+    arrived = not goto_sent  # No coordinates: nothing to walk to
+    explore_start = None
+    saved = False
     
-    if os.path.exists(MINECRAFT_LOG_PATH):
-        with open(MINECRAFT_LOG_PATH, 'r', encoding='utf-8', errors='ignore') as f:
-            f.seek(0, 2)
-            last_position = f.tell()
-    
-    while time.time() - start_time < timeout:
+    while explore_start is None or time.time() - explore_start < BUILD_EXPLORE_TIME:
         try:
             with open(MINECRAFT_LOG_PATH, 'r', encoding='utf-8', errors='ignore') as f:
                 f.seek(last_position)
@@ -347,17 +348,28 @@ def wait_for_download_complete(timeout=MAX_WAIT_TIME):
                 last_position = f.tell()
                 
                 for line in new_lines:
-                    if '[WorldTools] Saved' in line:
+                    if '[Baritone] All done. At' in line:
+                        arrived = True
+                    elif '[Meteor]' in line:
+                        # Only log it: build_aip.py must keep the first build's coordinates
+                        log_event(f"Extra build seen: {line.strip()}")
+                    elif '[WorldTools] Saved' in line:
                         log_event(f"DOWNLOAD COMPLETE: {line.strip()}")
-                        return True
+                        saved = True
         except Exception as e:
             log_event(f"Error reading log: {e}")
+        
+        # Explore once: on arrival, or when the walk takes too long
+        if explore_start is None and (arrived or time.time() - start_time >= GOTO_WAIT_TIME):
+            send_explore_command()
+            explore_start = time.time()
         
         # LINE: Wait 2 seconds (CHECK_INTERVAL) between log checks
         time.sleep(CHECK_INTERVAL)
     
-    log_event("Download timeout - may still be in progress")
-    return False
+    if not saved:
+        log_event("Download timeout - may still be in progress")
+    return saved
 
 def process_server(server):
     """Process a single server"""
@@ -396,14 +408,14 @@ def process_server(server):
         log_event("Server connected successfully")
         
         # Monitor for builds - starting from when we joined
-        builds_found = monitor_log_for_meteor(start_position=initial_log_pos)
+        builds_found, goto_sent, log_pos = monitor_log_for_meteor(start_position=initial_log_pos)
         
         if builds_found:
             # Trigger download
             trigger_world_download()
             
-            # Wait for completion
-            download_success = wait_for_download_complete()
+            # Reach the build, then explore for more
+            download_success = wait_for_download_complete(goto_sent, log_pos)
             
             # Disconnect
             disconnect_from_server()
@@ -439,10 +451,10 @@ def process_server(server):
 def main():
     """Main automation loop"""
     print("\n" + "="*60)
-    print("MINECRAFT SERVER AUTO ARCHIVER")
+    print("MINECRAFT SERVER AUTO ARCHIVER v1.2")
     print("="*60)
     print("\nIMPORTANT:")
-    print("1. Make sure Minecraft is running with Meteor + WorldTools")
+    print("1. Make sure Minecraft is running with Meteor + WorldTools at Fullscreen 1920x1080 resolution")
     print("2. Be at the main menu or multiplayer screen")
     print("3. Don't touch mouse/keyboard during automation")
     print("4. Press Ctrl+C to stop at any time")
@@ -486,7 +498,7 @@ def main():
     
     # Final summary
     print("\n" + "="*60)
-    print("ARCHIVAL COMPLETE")
+    print("ARCHIVAL COMPLETE, Please contribute to the archival repo following 'How to Contribute' in the README.md")
     print("="*60)
     print(f"Total servers: {len(servers)}")
     print(f"Downloaded: {results['downloaded']}")

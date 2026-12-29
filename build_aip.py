@@ -422,7 +422,7 @@ def run_qa(inv, zip_bad, zip_size, cap):
 README = """# Minecraft Auto-Archiver - archive repository
 
 Archive of Minecraft Java Edition worlds captured from public servers by the Auto-Archiver
-and organised after the OAIS reference model (ISO 14721 / CCSDS 650.0-M-2).
+and organised after the OAIS reference model (ISO 14721:2025 / CCSDS 650.0-M-3).
 This is a personal prototype; it follows OAIS as a framework, not as a certification.
 
 ## Designated Community
