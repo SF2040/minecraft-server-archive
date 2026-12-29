@@ -1,7 +1,8 @@
-"""Visit each Minecraft server in a list through ViaProxy, and download each world.
+"""Visit each Minecraft server in a list through ViaProxy, look for player builds, and download those worlds.
 
-Needs pyautogui (pip install pyautogui), only to type the /wdl commands of the mod
-Archive World Downloader. Start Minecraft, close the ViaProxy window, then run:
+Needs pyautogui (pip install pyautogui), only to type the commands of the mods Baritone (#explore,
+#goto) and Archive World Downloader (/wdl). Meteor's BaseFinder finds the builds.
+Start Minecraft, close the ViaProxy window, then run:
 
     python capture.py
     python capture.py --viaproxy "C:\\path\\to\\ViaProxy folder" --servers servers.json
@@ -9,9 +10,11 @@ Archive World Downloader. Start Minecraft, close the ViaProxy window, then run:
 
 Join 127.0.0.1:25568 in Minecraft once. After that, Meteor's auto-reconnect joins
 every next server. Keep Minecraft as the active window: the commands are typed into it.
+Every visit is recorded in archival_log.txt, which build_aip.py reads.
 Don't run minecraft_archiver4.py at the same time.
 """
 import argparse
+import ctypes
 import json
 import os
 import queue
@@ -32,7 +35,9 @@ except ImportError:  # main() says how to install it
 
 JOIN_ADDRESS = "127.0.0.1:25568"
 VISITED_FILE = Path("visited.txt")  # delete this file to start the list again
-# The next run visits these again: the cause may be this PC or temporary. "joined" means no download started.
+LOG_FILE = Path("archival_log.txt")  # build_aip.py reads the exact wording of these lines
+# The next run visits these again: the cause may be this PC or temporary. "joined" means that the
+# search was not finished, or that a build was found but no download started.
 TRY_AGAIN = ("no_join", "offline", "refused", "joined", "incomplete")
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -43,7 +48,12 @@ WDL_SETTINGS = {
     "zipOnFinish": ("false", "true"),       # would save a second, zipped copy
     "showChatMessages": ("true", "true"),   # without it the log doesn't say that a download started
 }
-WORLD_WAIT = 15      # most seconds between joining and typing /wdl start
+# A message of Meteor's BaseFinder. In a player's chat message, the name comes before the text.
+BUILD = re.compile(r"\]: (?:\[System\] )?\[CHAT\] \[Meteor\] .*located near "
+                   r"X(-?\d+)[\d.]*,(?: Y(-?\d+)[\d.]*,)? Z(-?\d+)")
+WORLD_WAIT = 15      # most seconds between joining and typing the first command
+GOTO_TIME = 60       # seconds to walk to the build
+BUILD_EXPLORE_TIME = 60  # seconds to explore around the build
 TRIES = 3            # times to type a command that Minecraft doesn't react to
 TRY_INTERVAL = 10    # seconds between those tries
 STOP_TIMEOUT = 60    # most seconds for /wdl stop to work, before disconnecting instead
@@ -68,42 +78,74 @@ class MinecraftLog:
             return []
         data = data[:data.rfind(b"\n") + 1]  # leave a half-written line for next time
         self.position += len(data)
-        # The mod's messages are logged twice. The [CHAT] copy could also be a player's text.
-        return [l for l in data.decode("utf-8", errors="replace").splitlines() if "[CHAT]" not in l]
+        return data.decode("utf-8", errors="replace").splitlines()
+
+
+def log_visit(message):
+    """Show a message and add it to archival_log.txt. Never use it for ViaProxy's lines: they contain the player name."""
+    message = " ".join(message.split())  # a server's version name must not start a new line
+    print(message, flush=True)
+    with LOG_FILE.open("a", encoding="utf-8") as f:
+        f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {message}\n")
 
 
 class Download:
-    """The world download of one server: types the /wdl commands and follows them in Minecraft's log.
+    """The search for builds on one server, and the download of its world.
 
-    state: waiting, started, saved, incomplete (some chunks failed), empty (no chunks),
-    failed, or joined (it would not start).
+    Types #explore until a build is found, then /wdl start, #goto, and #explore around the build.
+    Follows all of them in Minecraft's log.
+
+    state: waiting (no download yet), started, saved, incomplete (some chunks failed),
+    empty (no chunks), failed, or joined (it would not start).
     """
 
-    def __init__(self, address, log):
+    def __init__(self, address, log, seconds):
         self.address = address
         self.log = log
+        self.seconds = seconds   # time to find a build
         self.state = "waiting"
-        self.name = None
+        self.name = None         # the world's name, made when a build is found
+        self.build = None        # where the first build is: "x y z", or "x z"
+        self.in_world = False
+        self.searched = False    # #explore has worked at least once
+        self.exploring_since = None  # None while the player is not exploring
+        self.end = None          # when to leave this server
+        self.command = None      # typed until Minecraft's log shows that it worked
         self.stopping = False
         self.tries = 0
         self.next_try = None
-        self.asked = False
+        self.asked = None
+
+    def plan(self, command, wait):
+        self.command = command
+        self.tries = 0
+        self.next_try = time.monotonic() + wait
 
     def joined(self):
-        """The player has joined, but the world is not on screen yet: plan the /wdl start."""
+        """The player has joined, but the world is not on screen yet: plan the first command."""
         if self.state == "waiting":
-            if not self.tries:  # keep a name that is already typed: its start line may still come
-                self.name = f"{self.address.replace(':', '_')}_{time.strftime('%Y%m%dT%H%M%S')}"
-            self.tries = 0
-            self.next_try = time.monotonic() + WORLD_WAIT
+            self.in_world = True
+            if not self.end:  # a rejoin does not restart the time limit
+                self.end = time.monotonic() + self.seconds
+            self.plan(f"/wdl start {self.name}" if self.build else "#explore", WORLD_WAIT)
+
+    def kicked(self):
+        """Type nothing until the player has rejoined."""
+        self.in_world = False
+        self.exploring_since = None
+        self.command = None
 
     def read_log(self):
         for line in self.log.new_lines():
-            if self.state == "waiting" and self.name:
-                if line.endswith(f"Downloading {self.name}."):
+            if "[CHAT]" in line:
+                self.read_chat(line)
+            elif self.state == "waiting":
+                if self.name and line.endswith(f"Downloading {self.name}."):
                     self.state = "started"
-                    print(f"Download started: {self.name}", flush=True)
-                elif self.next_try and not self.tries and re.search(r"Loaded \d+ advancements", line):
+                    log_visit(f"Triggering world download: /wdl start {self.name}")
+                    self.end = time.monotonic() + GOTO_TIME + BUILD_EXPLORE_TIME
+                    self.plan(f"#goto {self.build}", 1)
+                elif self.command and not self.tries and re.search(r"Loaded \d+ advancements", line):
                     self.next_try = min(self.next_try, time.monotonic() + 1)  # the world is on screen
             elif self.state == "started":
                 if line.endswith("Saving..."):
@@ -115,16 +157,67 @@ class Download:
                 elif line.endswith("save failed"):
                     self.state = "failed"
 
+    def read_chat(self, line):
+        """Use a chat line only for Baritone's replies and Meteor's builds: it could also be a player's text.
+
+        The /wdl messages are also logged without [CHAT], so those are read there.
+        """
+        if self.command and self.tries and line.lower().endswith(f"[baritone] > {self.command[1:]}"):
+            self.command_done(True)
+        elif found := BUILD.search(line):
+            if self.build:  # build_aip.py must keep the first build's coordinates
+                log_visit(f"Extra build seen: {line}")
+            else:
+                self.build_found(line, *found.groups())
+
+    def build_found(self, line, x, y, z):
+        log_visit(f"BUILD DETECTED: {line}")
+        if y is not None:  # a group of entities has no Y
+            log_visit(f"Extracted coordinates: X={int(x)}, Y={int(y)}, Z={int(z)}")
+        self.build = " ".join(str(int(n)) for n in (x, y, z) if n is not None)
+        self.name = f"{self.address.replace(':', '_')}_{time.strftime('%Y%m%dT%H%M%S')}"
+        self.end = time.monotonic() + GOTO_TIME + BUILD_EXPLORE_TIME
+        start = f"/wdl start {self.name}"
+        if self.command and not self.tries:  # the world is not on screen yet, so keep waiting for it
+            self.command = start
+        elif self.in_world:
+            self.plan(start, 0)
+
+    def command_done(self, worked):
+        """Baritone has reacted to a command, or never did: go on with what comes after it."""
+        if self.command.startswith("#goto"):
+            self.plan("#explore", GOTO_TIME if worked else 1)
+            return
+        self.command = None
+        if self.state == "started":
+            self.end = time.monotonic() + BUILD_EXPLORE_TIME
+        elif worked:
+            if not self.searched:  # the search starts now. After a rejoin it goes on with the time that is left
+                self.searched = True
+                self.end = time.monotonic() + self.seconds
+            self.exploring_since = self.exploring_since or time.monotonic()
+
+    def found_nothing(self):
+        """Out of time: True if the search was long enough to say that this server has no builds."""
+        return bool(not self.build and self.exploring_since
+                    and time.monotonic() - self.exploring_since >= self.seconds / 2)
+
     def step(self):
-        """Read the log, and type /wdl start when it is time. Called about twice a second."""
+        """Read the log, and type the next command when it is time. Called about twice a second."""
         self.read_log()
-        if self.state != "waiting" or not self.next_try or time.monotonic() < self.next_try:
+        if not self.command or time.monotonic() < self.next_try:
             return
         if self.tries == TRIES:
-            print("The download did not start. Is Archive World Downloader installed?", flush=True)
-            self.state = "joined"
-        elif self.type_command(f"/wdl start {self.name}"):
+            if self.command.startswith("#"):
+                print(f"Baritone did not react to {self.command}. Is it installed?", flush=True)
+                self.command_done(False)
+            else:
+                print("The download did not start. Is Archive World Downloader installed?", flush=True)
+                self.state = "joined"
+        elif self.type_command(self.command):
             self.next_try = time.monotonic() + TRY_INTERVAL
+            if self.tries == 1 and self.command.startswith("#goto"):
+                log_visit(f"Sending goto command: {self.command}")
 
     def finish(self, proxy=None):
         """Stop the download, wait until the world is on disk, and return the result.
@@ -133,9 +226,10 @@ class Download:
         """
         self.read_log()
         start_limit = time.monotonic() + 3
-        while self.state == "waiting" and self.tries and time.monotonic() < start_limit:
+        while self.state == "waiting" and self.name and self.tries and time.monotonic() < start_limit:
             time.sleep(0.5)  # /wdl start may have been typed just now
             self.read_log()
+        self.command = None
         self.tries = 0
         self.next_try = time.monotonic()
         deadline = time.monotonic() + (STOP_TIMEOUT if proxy else SAVE_TIMEOUT)
@@ -165,13 +259,18 @@ class Download:
         return self.state
 
     def type_command(self, command):
-        """Type a command in Minecraft's chat. False means: Minecraft is not the active window."""
+        """Type a command in Minecraft's chat. False means: it can't be typed now, and the user was told why."""
+        problem = None
         if not minecraft_is_active():
-            if not self.asked:
-                print(f"Click the Minecraft window, so this can be typed: {command}", flush=True)
-                self.asked = True
+            problem = "Click the Minecraft window"
+        elif caps_lock_is_on():  # it would type /WDL START, which the mod doesn't know
+            problem = "Turn Caps Lock off"
+        if problem:
+            if self.asked != problem:
+                print(f"{problem}, so this can be typed: {command}", flush=True)
+                self.asked = problem
             return False
-        self.asked = False
+        self.asked = None
         if self.tries:  # the last try did nothing: a menu or the chat may be open
             pyautogui.press("esc")
             time.sleep(0.5)
@@ -188,6 +287,10 @@ class Download:
 def minecraft_is_active():
     """The game's title is like "Minecraft* 1.21.4 - Multiplayer". The launcher's has no version."""
     return bool(re.match(r"Minecraft\*? \d", pyautogui.getActiveWindowTitle() or ""))
+
+
+def caps_lock_is_on():
+    return bool(ctypes.windll.user32.GetKeyState(0x14) & 1)
 
 
 def classify(line):
@@ -217,15 +320,21 @@ def watch_keyboard(events):
         events.put(("enter", None))
 
 
-def visit(proxy, events, download, seconds, join_timeout):
+def visit(proxy, events, download, join_timeout):
     """Follow one server until it is time to move on, and return the result.
 
     join_timeout None means: wait as long as it takes for the player to join.
     """
     joined = kicked = False
     end = time.monotonic() + join_timeout if join_timeout else None
-    while end is None or time.monotonic() < end:
+    while True:
         download.step()
+        end = download.end or end
+        if end and time.monotonic() >= end:  # checked after step(), which may have just read a build
+            if download.found_nothing():
+                log_visit("Disconnecting from server...")
+                return "no_build"
+            break
         if download.state not in ("waiting", "started"):  # saved by itself, or it would not start
             break
         try:
@@ -239,9 +348,9 @@ def visit(proxy, events, download, seconds, join_timeout):
         if source is not proxy:  # a late message from the previous server
             continue
         if kind == "joined":
-            if not joined:  # a rejoin does not restart the time limit
+            if not joined:
                 joined = True
-                end = time.monotonic() + seconds
+                log_visit("Server connected successfully")
             download.joined()
         elif not joined:
             return kind
@@ -252,25 +361,27 @@ def visit(proxy, events, download, seconds, join_timeout):
                 break
             if kind == "whitelisted":  # rejoining won't help
                 return kind
-            download.next_try = None  # type nothing until the player has rejoined
-    return download.finish(None if kicked else proxy) if joined else "no_join"
+            download.kicked()
+    if not joined:
+        return "no_join"
+    result = download.finish(None if kicked else proxy)
+    log_visit("Disconnecting from server...")
+    return result
 
 
 def parse_list(text):
-    """Return ["ip:port", ...] from an API response, without repeats."""
+    """Return {"ip:port": server, ...} from an API response, without repeats."""
     # The repo's servers.json starts with # note lines, which are not JSON.
     text = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
     data = json.loads(text)
     if isinstance(data, dict):
         data = data["data"]
-    found = []
+    found = {}
     for server in data:
         ip = server["ip"]
         if isinstance(ip, int):  # the API stores addresses as one number
             ip = ".".join(str(ip >> shift & 255) for shift in (24, 16, 8, 0))
-        address = f"{ip}:{server.get('port', 25565)}"
-        if address not in found:
-            found.append(address)
+        found.setdefault(f"{ip}:{server.get('port', 25565)}", server)
     return found
 
 
@@ -296,6 +407,17 @@ def check_wdl_settings(config):
              if found.get(name, default).lower() != needed]
     if wrong:
         sys.exit(f"Close Minecraft, set this in {config}, then run again:\n" + "\n".join(wrong))
+
+
+def check_baritone_settings(config):
+    """Stop unless Baritone forgets which areas it has seen when the player leaves a server.
+
+    It remembers them per address, and every server has the same address here. So #explore would
+    skip the areas that it saw on an earlier server.
+    """
+    text = config.read_text(encoding="utf-8", errors="replace") if config.exists() else ""
+    if not re.search(r"(?mi)^cachedChunksExpirySeconds +0\s*$", text):
+        sys.exit("Type this once in Minecraft's chat, in any world, then run again:\n    #set cachedChunksExpirySeconds 0")
 
 
 def check_port_free():
@@ -340,7 +462,7 @@ def main():
     source = ap.add_mutually_exclusive_group()
     source.add_argument("--servers", type=Path, default=Path("servers.json"), help="saved API response (default: servers.json)")
     source.add_argument("--url", help="API address to download the list from")
-    ap.add_argument("--seconds", type=int, default=180, help="time on each server, counted from joining (default: 180)")
+    ap.add_argument("--seconds", type=int, default=180, help="time to find a build, counted from when it starts exploring (default: 180)")
     ap.add_argument("--join-timeout", type=int, default=60, help="seconds to wait for a join (default: 60)")
     ap.add_argument("--minecraft", type=Path, default=Path(os.path.expandvars(r"%APPDATA%\.minecraft")),
                     help=r"Minecraft's folder (default: %%APPDATA%%\.minecraft)")
@@ -356,6 +478,7 @@ def main():
             sys.exit(f"{path} not found.\nStart Minecraft once with Archive World Downloader installed, "
                      "or use --minecraft to give another folder.")
     check_wdl_settings(wdl_config)
+    check_baritone_settings(args.minecraft / "baritone" / "settings.txt")
 
     folder = args.viaproxy.resolve()
     config = folder / "viaproxy.yml"
@@ -393,18 +516,22 @@ def main():
     player_ready = False  # the first server waits for the player's first join
     try:
         for number, address in enumerate(todo, 1):
-            print(f"\n[{number}/{len(todo)}] {address}", flush=True)
+            print(f"\n[{number}/{len(todo)}]", flush=True)
             while not events.empty():  # forget an Enter pressed between servers
                 events.get()
             check_port_free()
             set_address(config, address)
-            download = Download(address, MinecraftLog(minecraft_log))
+            server = servers[address]
+            log_visit(f"Processing: {address}")
+            log_visit(f"Version: {(server.get('version') or {}).get('name', 'Unknown')}")
+            log_visit(f"Country: {(server.get('geo') or {}).get('country', 'Unknown')}")
+            download = Download(address, MinecraftLog(minecraft_log), args.seconds)
             proxy = subprocess.Popen([args.java, "-jar", str(jars[-1]), "config", "viaproxy.yml"],
                                      cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
             threading.Thread(target=watch_proxy, args=(proxy, events), daemon=True).start()
             try:
-                result = visit(proxy, events, download, args.seconds, args.join_timeout if player_ready else None)
+                result = visit(proxy, events, download, args.join_timeout if player_ready else None)
             except KeyboardInterrupt:
                 stop(proxy)  # this disconnects the player, so the mod saves by itself
                 download.read_log()
@@ -419,7 +546,7 @@ def main():
             # Only our own words: ViaProxy's messages contain the player name.
             with VISITED_FILE.open("a", encoding="utf-8") as f:
                 f.write(f"{address} {result}\n")
-            print(f"{address}: {result}", flush=True)
+            log_visit(f"Result: {result}")
             if number < len(todo):
                 time.sleep(1)
     finally:

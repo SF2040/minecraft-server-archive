@@ -10,12 +10,18 @@ An automated bot that joins public Minecraft servers, detects player-built struc
 
 ## What it does
 
+`capture.py` does all of this. You join once, and after that it needs no input:
+
 1. Reads a list of public Minecraft servers from `servers.json`
-2. Joins each server automatically via Direct Connect
-3. Monitors Meteor Client logs for player-built structure detections
-4. When a build is detected, presses F12 to trigger WorldTools to download the world
-5. Disconnects and moves to the next server
-6. Logs every attempt to `archival_log.txt`
+2. Connects to each server through ViaProxy, a small program between Minecraft and the server that also handles servers on other Minecraft versions
+3. Explores with Baritone, and watches Minecraft's log for player builds found by Meteor's BaseFinder
+4. When a build is found, downloads the world with Archive World Downloader while walking to the build and exploring around it
+5. Moves on to the next server, also when no build is found in 3 minutes
+6. Records every visit in `archival_log.txt`
+
+> **Worlds from `capture.py` can't be packaged or uploaded yet** ([#50](https://github.com/SF2040/minecraft-server-archive/issues/50)).
+> Until then, only worlds from the older bot, `minecraft_archiver4.py`, can be [contributed](#how-to-contribute).
+> Its setup steps are in the [v1.2 README](https://github.com/SF2040/minecraft-server-archive/blob/v1.2/README.md).
 
 Downloaded worlds can then be packaged and uploaded using the companion [minecraft-archive](https://github.com/SF2040/minecraft-archive) repository, which follows the ISO 14721 (OAIS) framework.
 
@@ -26,9 +32,9 @@ Downloaded worlds can then be packaged and uploaded using the companion [minecra
 ### Software
 - **Windows** (scripts use Windows paths and PyAutoGUI)
 - **Python 3.12**
-- **Java 8**
+- **Java 21**
+- [ViaProxy](https://github.com/ViaVersion/ViaProxy/releases/latest)
 - **Minecraft Java Edition 1.21.4** with the **Fabric** mod loader
-- **Screen resolution:** 1920x1080, taskbar hidden, windowed.
 - A Premium Minecraft account
 
 ### Python packages
@@ -40,11 +46,9 @@ pip install pyautogui requests
 | Mod | Purpose |
 |---|---|
 | [Fabric API](https://modrinth.com/mod/fabric-api) | Dependency |
-| [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) | Dependency |
-| [Cloth Config](https://modrinth.com/mod/cloth-config) | Dependency |
 | [Meteor Client](https://meteorclient.com/) | Structure detection via logs |
 | [Trouser Streak](https://anticope.pages.dev/addons/?addon=etianl%2FTrouser-Streak) | Meteor addon — provides BaseFinder module |
-| [WorldTools](https://www.curseforge.com/minecraft/mc-mods/worldtools) | Downloads the world (F12) |
+| [Archive World Downloader](https://modrinth.com/mod/wdl) | Downloads the world (`/wdl` commands) |
 | [Baritone](https://meteorclient.com/api/downloadBaritone) | Automated pathing |
 
 ### Optional (performance)
@@ -52,7 +56,7 @@ pip install pyautogui requests
 - [Lithium](https://modrinth.com/mod/lithium) — general performance
 - [Sodium](https://modrinth.com/mod/sodium) + Sodium Extra — rendering performance
 - [Meteor Addons](https://www.meteoraddons.com/) - Extra Meteor modules
-- [ViaFabricPlus](https://modrinth.com/mod/viafabricplus) - Lets you join servers on other versions, (1.21.4 is generally not populated anymore.)
+
 ---
 
 ## Setup
@@ -79,48 +83,63 @@ Copy the full JSON response and save it as `servers.json` in the repo folder.
 
 To add more servers later, repeat with `skip=100`, `skip=200`, etc., and append the results to `servers.json`.
 
-### 4. Configure Minecraft mods
+### 4. Set up ViaProxy
 
-- **Meteor Client** Insert the Meteor modules config [Click here to copy config](./meteor-config.txt) Simply open up the meteor modules (R-Shift) and Ctrl+V
-- **WorldTools:** join any server, press F12, and confirm `[WorldTools] Saved...` appears in chat/logs. If not, check the keybind.
-- **Window:** use 1920x1080, borderless windowed, Windows taskbar hidden.
+1. Put the ViaProxy jar in a folder named `ViaProxy`, next to this repo's folder.
+2. Open the jar, add your Minecraft account in the **Accounts** tab, then close the window. That folder now holds your
+   sign-in: never share it.
+3. If there is no `viaproxy.yml` in the folder yet, run `java -jar <name of the jar> config viaproxy.yml` there once.
+4. Set these in `viaproxy.yml`:
+   ```
+   bind-address: 127.0.0.1:25568
+   auth-method: account
+   minecraft-account-index: 0
+   ```
 
-### 5. Adjust screen coordinates (if not on 1920x1080)
+### 5. Configure Minecraft mods
 
-`minecraft_archiver4.py` clicks fixed screen positions. If your resolution differs, update these lines:
+- **Meteor Client:** [copy this config](./meteor-config.txt), open Meteor's modules (Right Shift) and press Ctrl+V. It turns
+  on BaseFinder and auto-reconnect.
+- **Archive World Downloader:** start Minecraft once and close it. Then set these in `%APPDATA%\.minecraft\config\wdl.properties`:
+  ```
+  appendDateSuffix=false
+  autoDownload=false
+  zipOnFinish=false
+  showChatMessages=true
+  ```
+- **Baritone:** type this once in Minecraft's chat, in any world:
+  ```
+  #set cachedChunksExpirySeconds 0
+  ```
+  Baritone remembers explored areas per server address, and through ViaProxy every server has the same address. With this
+  setting it forgets a server when you leave it. To undo it later, use `-1`.
 
-```python
-pyautogui.click(960, 400)  # Multiplayer button
-pyautogui.click(960, 500)  # Direct Connect button
-pyautogui.click(960, 500)  # Disconnect button
-```
-
-To find the right coordinates, run:
-```python
-import pyautogui, time
-time.sleep(3)
-print(pyautogui.position())
-```
-Hover your mouse over the target button during the 3-second delay.
+`capture.py` checks the address in `viaproxy.yml` and the settings of the last two mods when it starts, and says what to change.
 
 ---
 
 ## Usage
 
-1. Launch Minecraft 1.21.4 Fabric with all required mods loaded.
-2. Reach the main menu.
-3. In a terminal, run:
+1. Start Minecraft with all required mods, and close the ViaProxy window.
+2. In a terminal in this folder, run:
    ```bash
-   python minecraft_archiver4.py
+   python capture.py
    ```
-4. **Do not touch the mouse or keyboard** while it runs.
-5. **Keep the Minecraft window visible** — it will not work minimised.
+3. In Minecraft, join `127.0.0.1:25568` once. Auto-reconnect joins every next server.
+4. **Keep Minecraft as the active window** and don't use the mouse or keyboard: the script types its commands there.
 
-Each attempt is logged to `archival_log.txt` with the IP, port, outcome, and timestamp. Downloaded worlds are saved to `.minecraft\saves\`.
+To skip a server, press Enter in the terminal, then click Minecraft again. Ctrl+C stops the script, and waits until the current world is saved.
+`python capture.py --help` lists the options.
+
+Downloaded worlds are in `%APPDATA%\.minecraft\saves\`, named `<ip>_<port>_<date and time>`. Each visit is in
+`archival_log.txt`. Finished servers are in `visited.txt`, so the next run skips them: delete that file to start again.
 
 ---
 
 ## How to contribute
+
+**For now, this only works for worlds from `minecraft_archiver4.py`**, not from `capture.py`
+([#50](https://github.com/SF2040/minecraft-server-archive/issues/50)).
 
 Share the worlds you collected with the main archive,
 [minecraft-archive-AIPUPLOAD](https://github.com/SF2040/minecraft-archive-AIPUPLOAD). You don't need write
@@ -165,7 +184,8 @@ If the build warns that it cannot find your Minecraft username, delete `my-aips`
 
 | File | Purpose |
 |---|---|
-| `minecraft_archiver4.py` | Main bot: joins servers, detects builds, triggers downloads |
+| `capture.py` | Main script: visits servers through ViaProxy, finds builds, downloads worlds |
+| `minecraft_archiver4.py` | The older bot, which clicks fixed screen positions and uses WorldTools. Don't run both at once |
 | `servers.json` | List of servers to visit |
 | `archival_log.txt` | Log of every server attempted and the outcome |
 | `fetch_servers.py.txt` | Helper for pulling server lists from the API |
@@ -180,8 +200,7 @@ If the build warns that it cannot find your Minecraft username, delete `my-aips`
 
 - Many downloaded worlds are duplicates or incomplete (small builds, partially rendered chunks). **WIP**
 - The BaseFinder module block whitelist may need extra configuration.
-- Timing is fixed — slow servers may not finish downloading before disconnect. **WIP**
-- Only tested on Windows at 1920x1080.
+- Only tested on Windows.
 - Only tested on Minecraft 1.21.4
 
 ---
