@@ -41,8 +41,9 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from build_aip import (CAPTURED_BY, NAME_RE, PLAYER_FILES, UUID_RE, UUID_TAG, append_catalogue, catalogue_row,
-                       inventory_zip, read_catalogue, run_qa, write_json)
+from build_aip import (CAPTURED_BY, NAME_RE, PLAYER_FILES, SCHEMA, SCHEMA_WDL, UUID_RE, UUID_TAG, WDL_FILES,
+                       append_catalogue, catalogue_row, inventory_zip, read_catalogue, run_qa, wdl_file_problem,
+                       write_json)
 
 LIMIT = 95 * 1024 * 1024
 PUSH_TRIES = 3  # how many times a normal upload tries the push before it stops
@@ -115,7 +116,7 @@ def is_public_address(host):
     return not host.lower().endswith((".local", ".lan", ".home", ".internal", ".localdomain", ".localhost", ".arpa"))
 
 
-def world_problems(path, fixity, capture, manifest):
+def world_problems(path, fixity, prov, manifest):
     """Checks on the world zip itself, and that the quality status follows from it and from the logged capture.
     The size is checked before anything is unpacked."""
     with zipfile.ZipFile(path) as z:
@@ -135,8 +136,13 @@ def world_problems(path, fixity, capture, manifest):
                         problems.append("level.dat has a player ID")
             elif i.filename.endswith("Capture Metadata.md") and CAPTURED_BY.search(z.read(i).decode("utf-8", "replace")):
                 problems.append("the WorldTools metadata has a username or world name")
+            elif WDL_FILES.search(i.filename):
+                problem = wdl_file_problem(i.filename, z.read(i).decode("utf-8", "replace"))
+                if problem:
+                    problems.append(f"{i.filename} {problem}")
     bad, inv, digest = inventory_zip(path)
-    status, checks, _ = run_qa(inv, bad, path.stat().st_size, capture)
+    status, checks, _ = run_qa(inv, bad, path.stat().st_size, prov["capture"], manifest["schema"],
+                               prov.get("download_record"))
     if status == "rejected":
         problems.append("the world is damaged, too big, or has no level.dat / region data")
     elif manifest["qa_status"] != status or [(c["check"], c["ok"]) for c in manifest["qa_checks"]] != \
@@ -169,6 +175,8 @@ def submission_problems(aip, row):
                                                                "access_rights")}
         ref, prov, fixity, rights = pdi["reference"], pdi["provenance"], pdi["fixity"], pdi["access_rights"]
         problems += [f"{f} has {x}" for f, t in sorted(texts.items()) for x in private_text(t)]
+        if manifest["schema"] not in (SCHEMA, SCHEMA_WDL):
+            return [f"unknown AIP format: {manifest['schema']}"]
         if {f["path"] for f in manifest["files"]} != files - {"aip.json"}:
             problems.append("aip.json does not list exactly the files in the folder")
         problems += [f"catalogue.csv has the wrong {k}" for k, v in catalogue_row(pdi, manifest).items()
@@ -184,7 +192,7 @@ def submission_problems(aip, row):
         if not (rights.get("archiver_player_data_removed") is True and rights.get("archiver_username_hidden") is True):
             problems.append("your Minecraft username may still be in it: delete this AIP folder and its catalogue.csv "
                             "row, then build it again with --redact <your Minecraft username>")
-        problems += world_problems(aip / content, fixity, prov["capture"], manifest)
+        problems += world_problems(aip / content, fixity, prov, manifest)
     except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile, zlib.error,
             RuntimeError, NotImplementedError) as e:
         problems.append(f"cannot be read ({type(e).__name__}: {e})")
