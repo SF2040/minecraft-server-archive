@@ -19,10 +19,6 @@ An automated bot that joins public Minecraft servers, detects player-built struc
 5. Moves on to the next server, also when no build is found in 3 minutes
 6. Records every visit in `archival_log.txt`
 
-> **Worlds from `capture.py` can't be packaged or uploaded yet** ([#50](https://github.com/SF2040/minecraft-server-archive/issues/50)).
-> Until then, only worlds from the older bot, `minecraft_archiver4.py`, can be [contributed](#how-to-contribute).
-> Its setup steps are in the [v1.2 README](https://github.com/SF2040/minecraft-server-archive/blob/v1.2/README.md).
-
 Downloaded worlds can then be packaged and uploaded using the companion [minecraft-archive](https://github.com/SF2040/minecraft-archive) repository, which follows the ISO 14721 (OAIS) framework.
 
 ---
@@ -137,9 +133,6 @@ Downloaded worlds are in `%APPDATA%\.minecraft\saves\`, named `<ip>_<port>_<date
 ---
 
 ## How to contribute
-
-**For now, this only works for worlds from `minecraft_archiver4.py`**, not from `capture.py`
-([#50](https://github.com/SF2040/minecraft-server-archive/issues/50)).
 
 Share the worlds you collected with the main archive,
 [minecraft-archive-AIPUPLOAD](https://github.com/SF2040/minecraft-archive-AIPUPLOAD). You don't need write
