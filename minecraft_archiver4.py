@@ -206,7 +206,6 @@ def join_server(ip, port):
     # LINE: Mouse move to (950, 522), click, wait 3 seconds
     safe_click(950, 522, delay=3)
     
-    # Wait additional 4 seconds to reach 7-second mark total
     # LINE: Wait 12 seconds (total 15 seconds after join click)
     time.sleep(12)
     
